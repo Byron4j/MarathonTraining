@@ -19,20 +19,31 @@
 | [02-数据模型](docs/02-数据模型设计.md) | 表结构、统一活动模型、迁移策略 |
 | [03-API](docs/03-API接口规范.md) | 全部 REST 端点与错误约定 |
 | [04-算法](docs/04-训练计划算法.md) | VDOT、配速区间、周期化、自适应 |
-| [05-平台接入](docs/05-第三方平台接入.md) | 高驰 OAuth、文件导入、佳明/华为预留 |
+| [05-平台接入](docs/05-第三方平台接入.md) | 高驰 OAuth、佳明自动同步、文件导入、华为预留 |
 | [06-UI规范](docs/06-UI-UX设计规范.md) | 视觉系统、响应式断点、页面体验 |
 | [07-路线图](docs/07-路线图与安全.md) | 迭代计划、生产化、安全合规 |
+| [08-启动手册](docs/08-启动部署与操作手册.md) | **零基础启动指南**（三种方案 + FAQ） |
 
 ## 快速开始
 
-### 后端（无需 npm install，Node ≥ 22）
+> 📖 **零基础用户请直接阅读：[启动部署与操作手册](docs/08-启动部署与操作手册.md)**（三种启动方案：网页版 / Flutter App / 纯 API）
+
+### 一键启动（macOS / Linux）
 
 ```bash
-node server/src/index.js        # http://localhost:8080
-node --test server/test/        # 冒烟测试
+./start.sh          # 或双击 start.command，然后浏览器打开 http://localhost:8080/
 ```
 
-可选环境变量：`PORT` `DB_PATH` `JWT_SECRET` `TOKEN_SECRET` `COROS_CLIENT_ID` `COROS_CLIENT_SECRET` `COROS_REDIRECT_URI`
+### 后端（Node ≥ 22）
+
+```bash
+cd server
+npm install              # 可选依赖（佳明同步），失败也不影响基本功能
+node src/index.js        # http://localhost:8080（/ 为网页版界面，/api/v1 为接口）
+node --test test/        # 测试
+```
+
+可选环境变量：`PORT` `DB_PATH` `JWT_SECRET` `TOKEN_SECRET` `COROS_CLIENT_ID` `COROS_CLIENT_SECRET` `COROS_REDIRECT_URI` `GARMIN_DOMAIN` `GARMIN_TOKEN_DIR` `SYNC_INTERVAL_MIN` `SYNC_SCHEDULER_ENABLED`
 
 ### 客户端（需 Flutter SDK 3.x）
 
