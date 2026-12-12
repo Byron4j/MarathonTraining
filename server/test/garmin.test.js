@@ -1,0 +1,116 @@
+'use strict';
+// 佳明 Provider 与同步后自动化的单元测试（不依赖网络，全部本地构造数据）
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const garmin = require('../src/modules/sync/providers/garmin');
+const { autoMarkWorkouts, updateWeeklyKm, localDateStr } = require('../src/modules/sync/automation');
+const { startScheduler } = require('../src/modules/sync/scheduler');
+const { openDatabase } = require('../src/db/connection');
+const { uuid } = require('../src/modules/auth');
+
+const RUN_SAMPLE = {
+  activityId: 669325286,
+  startTimeLocal: '2026-12-05 06:10:08',
+  startTimeGMT: '2026-12-04 22:10:08',
+  activityType: { typeKey: 'running' },
+  distance: 10165.759765625,
+  duration: 4142.12890625,
+  elevationGain: 12,
+  averageSpeed: 2.454,
+  averageHR: 148,
+  maxHR: 163,
+  averageRunningCadenceInStepsPerMinute: 171.53,
+  calories: 698,
+};
+
+test('normalize：跑步活动完整映射', () => {
+  const a = garmin.normalize(RUN_SAMPLE);
+  assert.equal(a.externalId, '669325286');
+  assert.equal(a.sport, 'run');
+  assert.equal(a.distanceM, 10166);
+  assert.equal(a.durationSec, 4142);
+  assert.equal(a.avgPaceSecPerKm, Math.round(1000 / 2.454));
+  assert.equal(a.avgHr, 148);
+  assert.equal(a.avgCadence, 172);
+  // startTimeGMT 必须按 UTC 解析：2026-12-04T22:10:08Z
+  assert.equal(a.startTime, Date.parse('2026-12-04T22:10:08Z'));
+  // 本地（CST）日期应为 12/5 早晨
+  assert.equal(localDateStr(a.startTime), '2026-12-05');
+});
+
+test('normalize：力量训练无距离归零，不产生 null 约束错误', () => {
+  const a = garmin.normalize({
+    activityId: 668952332,
+    startTimeGMT: '2026-12-03 11:00:00',
+    activityType: { typeKey: 'strength_training' },
+    duration: 1380,
+  });
+  assert.equal(a.sport, 'strength');
+  assert.equal(a.distanceM, 0);
+  assert.equal(a.avgPaceSecPerKm, null);
+});
+
+test('normalize：startTimeGMT 缺失时回退 startTimeLocal', () => {
+  const a = garmin.normalize({ activityId: 1, startTimeLocal: '2026-12-05 06:10:08', activityType: { typeKey: 'running' }, distance: 1000, duration: 400 });
+  assert.ok(Number.isFinite(a.startTime));
+});
+
+function seedUser(db) {
+  db.prepare("INSERT INTO users (id,email,password_hash,created_at,updated_at) VALUES ('u1','t@t.com','x',1,1)").run();
+}
+
+function insertRun(db, id, startTime, distanceM) {
+  db.prepare(`INSERT INTO activities (id,user_id,provider,external_id,sport,start_time,duration_sec,distance_m,created_at)
+    VALUES (?,?,?,?,?,?,?,?,1)`).run(id, 'u1', 'garmin', id, 'run', startTime, 3600, distanceM);
+}
+
+test('autoMarkWorkouts：按日期与 60% 距离阈值标记并关联活动', () => {
+  const db = openDatabase(':memory:');
+  seedUser(db);
+  const planId = uuid();
+  db.prepare(`INSERT INTO training_plans (id,user_id,name,race_type,start_date,weeks,sessions_per_week,status,created_at)
+    VALUES (?,?,?,?,?,?,?,'active',1)`).run(planId, 'u1', 'p', 'half', '2026-12-07', 4, 5);
+  const wid = uuid();
+  db.prepare(`INSERT INTO plan_workouts (id,plan_id,date,week_no,day_of_week,workout_type,title,target_distance_m,status)
+    VALUES (?,?,?,?,?,?,?,?,'pending')`).run(wid, planId, '2026-12-05', 1, 6, 'L', '长距离', 12000);
+  // 12/5 本地早晨 6:10（UTC 12/4 22:10）的 10.2km 跑步：10.2/12 = 85% ≥ 60% → 标记
+  insertRun(db, 'a1', Date.parse('2026-12-04T22:10:08Z'), 10166);  const marked = autoMarkWorkouts(db, 'u1');
+  assert.equal(marked, 1);
+  const w = db.prepare('SELECT status, activity_id FROM plan_workouts WHERE id = ?').get(wid);
+  assert.equal(w.status, 'done');
+  assert.equal(w.activity_id, 'a1');
+  // 重复执行不重复标记
+  assert.equal(autoMarkWorkouts(db, 'u1'), 0);
+});
+
+test('autoMarkWorkouts：距离不足 60% 不标记', () => {
+  const db = openDatabase(':memory:');
+  seedUser(db);
+  const planId = uuid();
+  db.prepare(`INSERT INTO training_plans (id,user_id,name,race_type,start_date,weeks,sessions_per_week,status,created_at)
+    VALUES (?,?,?,?,?,?,?,'active',1)`).run(planId, 'u1', 'p', 'half', '2026-12-07', 4, 5);
+  const wid = uuid();
+  db.prepare(`INSERT INTO plan_workouts (id,plan_id,date,week_no,day_of_week,workout_type,title,target_distance_m,status)
+    VALUES (?,?,?,?,?,?,?,?,'pending')`).run(wid, planId, '2026-12-05', 1, 6, 'L', '长距离', 12000);
+  insertRun(db, 'a1', Date.parse('2026-12-04T22:10:08Z'), 3000); // 3km/12km = 25% < 60%  assert.equal(autoMarkWorkouts(db, 'u1'), 0);
+  assert.equal(db.prepare('SELECT status FROM plan_workouts WHERE id = ?').get(wid).status, 'pending');
+});
+
+test('updateWeeklyKm：近 28 天跑量均值写入档案', () => {
+  const db = openDatabase(':memory:');
+  seedUser(db);
+  insertRun(db, 'a1', Date.now() - 86400000, 10000);
+  insertRun(db, 'a2', Date.now() - 2 * 86400000, 10000);
+  const km = updateWeeklyKm(db, 'u1');
+  assert.equal(km, 5); // 20km / 4 周
+  assert.equal(db.prepare('SELECT weekly_km FROM profiles WHERE user_id = ?').get('u1').weekly_km, 5);
+});
+
+test('scheduler：无连接时启动/状态/停止安全', () => {
+  const db = openDatabase(':memory:');
+  const config = { syncScheduler: { enabled: true, intervalMin: 60 } };
+  const s = startScheduler(db, config, { firstDelayMs: 60000 });
+  assert.equal(s.status().enabled, true);
+  assert.equal(s.status().intervalMin, 60);
+  s.stop();
+});
