@@ -42,9 +42,23 @@ flutter pub get
 flutter run --dart-define=API_BASE=http://localhost:8080/api/v1
 ```
 
-## 当前状态：v0.1 MVP
+## 当前状态：v0.2
 
 - ✅ 方案文档全套
 - ✅ 后端：认证 / 档案 / 活动 / GPX 导入 / Mock 同步 / 高驰 OAuth 链路 / 计划引擎 / 统计
+- ✅ **佳明自动同步**：本地 token 直连（garmin.cn/com），定时调度 + 课表自动标记 + 周跑量刷新 + 计划自适应重算
 - ✅ 客户端：全页面源码（自适应三断点）
-- ⏳ 佳明 / 华为官方 API：架构预留，下一迭代
+- ⏳ 华为官方 API：架构预留，下一迭代
+
+### 佳明自动同步使用
+
+```bash
+# 1. 一次性授权（token 缓存 ~/.garmin-mcp/tokens，约半年有效）
+GARMIN_DOMAIN=garmin.cn npx -y @duongtungls/garmin-mcp login
+
+# 2. 安装可选依赖并启动
+cd server && npm install && node src/index.js
+
+# 3. 建立佳明连接后，每 60 分钟自动同步；新活动自动标记课表并重算计划
+#    环境变量：SYNC_INTERVAL_MIN / SYNC_SCHEDULER_ENABLED / GARMIN_DOMAIN / GARMIN_TOKEN_DIR
+```
