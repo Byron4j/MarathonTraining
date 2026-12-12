@@ -22,10 +22,11 @@ class HrZone {
     return HrZone(
       zone: asInt(json['zone']) ?? 0,
       name: asString(json['name']) ?? 'Z${asInt(json['zone']) ?? ''}',
-      minHr: asInt(json['minHr']),
-      maxHr: asInt(json['maxHr']),
-      pctMin: asDouble(json['pctMin']),
-      pctMax: asDouble(json['pctMax']),
+      // 后端字段为 hrLo/hrHi/pctLo/pctHi（储备心率法），兼容 minHr/maxHr 命名
+      minHr: asInt(json['minHr'] ?? json['hrLo']),
+      maxHr: asInt(json['maxHr'] ?? json['hrHi']),
+      pctMin: asDouble(json['pctMin'] ?? json['pctLo']),
+      pctMax: asDouble(json['pctMax'] ?? json['pctHi']),
     );
   }
 }

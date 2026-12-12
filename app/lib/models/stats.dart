@@ -53,9 +53,10 @@ class Dashboard {
   factory Dashboard.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic> today = asMap(json['todayWorkout']);
     return Dashboard(
-      weekKm: asDouble(json['weekKm'] ?? json['weekDistanceKm']) ?? 0,
+      weekKm: asDouble(json['weekKm'] ?? json['weekDistanceKm'])
+          ?? (asDouble(json['weekDistanceM']) ?? 0) / 1000,
       weekCount: asInt(json['weekCount'] ?? json['weekSessions']) ?? 0,
-      planCompletion: asDouble(json['planCompletion']),
+      planCompletion: asDouble(json['planCompletion'] ?? asMap(json['planProgress'])['completionRate']),
       atl: asDouble(json['atl']) ?? 0,
       ctl: asDouble(json['ctl']) ?? 0,
       tsb: asDouble(json['tsb']) ?? 0,
@@ -88,7 +89,8 @@ class WeeklyStat {
   factory WeeklyStat.fromJson(Map<String, dynamic> json) {
     return WeeklyStat(
       weekStart: asEpochMs(json['weekStart'] ?? json['week']),
-      km: asDouble(json['km'] ?? json['distanceKm']) ?? 0,
+      km: asDouble(json['km'] ?? json['distanceKm'])
+          ?? (asDouble(json['distanceM']) ?? 0) / 1000,
       count: asInt(json['count'] ?? json['sessions']) ?? 0,
       avgPaceSecPerKm: asInt(json['avgPaceSecPerKm'] ?? json['avgPace']),
     );
