@@ -14,6 +14,7 @@ const profileModule = require('./modules/profile');
 const activitiesModule = require('./modules/activities');
 const syncModule = require('./modules/sync');
 const { startScheduler } = require('./modules/sync/scheduler');
+const { serveStatic } = require('./web/static');
 const plansModule = require('./modules/plans');
 const statsModule = require('./modules/stats');
 
@@ -99,7 +100,12 @@ function createApp(options = {}) {
 
 function createServer(options = {}) {
   const app = createApp(options);
-  const server = http.createServer(app.router.handler());
+  // 静态托管优先：Flutter App（app/build/web 存在时）挂在根路径；
+  // 未构建 Flutter 时 / 回退为轻量 dashboard（由 Router 提供）
+  const server = http.createServer((req, res) => {
+    if (serveStatic(req, res)) return;
+    app.router.handler()(req, res);
+  });
   // 定时自动同步（默认开启，SYNC_SCHEDULER_ENABLED=false 或 options 关闭；测试时不启动）
   let scheduler = null;
   if (options.scheduler !== false && app.config.syncScheduler && app.config.syncScheduler.enabled) {
