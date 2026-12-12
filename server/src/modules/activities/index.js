@@ -41,6 +41,22 @@ function insertActivity(db, userId, a) {
   return id;
 }
 
+// 活动细项入库：分圈（activity_laps）+ 时间序列（activity_streams）
+function insertActivityDetails(db, activityId, laps, streams) {
+  if (laps && laps.length) {
+    const stmt = db.prepare(`INSERT OR REPLACE INTO activity_laps
+      (activity_id, lap_no, distance_m, duration_sec, avg_hr, avg_pace) VALUES (?,?,?,?,?,?)`);
+    laps.forEach((l, i) => stmt.run(activityId, i + 1, l.distanceM, l.durationSec, l.avgHr, l.avgPace));
+  }
+  if (streams) {
+    db.prepare(`INSERT OR REPLACE INTO activity_streams
+      (activity_id, sample_sec, hr_json, pace_json, cadence_json, alt_json) VALUES (?,?,?,?,?,?)`)
+      .run(activityId, streams.sampleSec, JSON.stringify(streams.hr || []),
+        JSON.stringify(streams.pace || []), JSON.stringify(streams.cadence || []),
+        JSON.stringify(streams.alt || []));
+  }
+}
+
 function register(router, { db }) {
   // 分页列表（时间倒序）
   router.get('/activities', async (req, res, ctx) => {
@@ -133,4 +149,4 @@ function register(router, { db }) {
   });
 }
 
-module.exports = { register, insertActivity, toCamel };
+module.exports = { register, insertActivity, insertActivityDetails, toCamel };

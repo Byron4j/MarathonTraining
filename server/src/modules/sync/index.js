@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { errors, sendJson } = require('../../lib/http');
 const tokenCrypto = require('../../lib/crypto');
 const { uuid } = require('../auth');
-const { insertActivity, toCamel } = require('../activities');
+const { insertActivity, insertActivityDetails, toCamel } = require('../activities');
 const providers = require('./providers');
 const { runAutomation } = require('./automation');
 const { resolveVdot } = require('../plans/engine');
@@ -125,6 +125,17 @@ async function runSync(db, config, connection) {
       insertActivity(db, connection.user_id, { ...a, provider: connection.provider });
       added += 1;
       if (a.startTime > maxStart) maxStart = a.startTime;
+      // 跑步活动补拉细项（分圈 + 心率/配速流），供界面查看数据细项；失败不阻塞摘要入库
+      if (provider.fetchDetails && a.sport === 'run') {
+        try {
+          const actRow = db.prepare('SELECT id FROM activities WHERE user_id = ? AND provider = ? AND external_id = ?')
+            .get(connection.user_id, connection.provider, a.externalId);
+          const { laps, streams } = await provider.fetchDetails(a.externalId, ctx);
+          insertActivityDetails(db, actRow.id, laps, streams);
+        } catch (err) {
+          console.error(`[sync] 活动 ${a.externalId} 细项拉取失败: ${err.message}`);
+        }
+      }
     }
     db.prepare('UPDATE sync_connections SET cursor=?, last_sync_at=?, last_error=NULL WHERE id=?')
       .run(String(maxStart || connection.cursor || ''), Date.now(), connection.id);

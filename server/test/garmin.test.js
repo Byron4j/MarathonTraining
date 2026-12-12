@@ -172,3 +172,30 @@ test('配速校准：表现正常（达标但心率偏高）→ 不调整', () =
   assert.equal(r.adjusted, 0);
   assert.equal(db.prepare('SELECT pace_min_sec FROM plan_workouts WHERE id = ?').get(futureId).pace_min_sec, 355);
 });
+
+test('mapLaps：分圈映射为统一结构', () => {
+  const laps = garmin.mapLaps({ lapDTOs: [{ distance: 1000, duration: 417.3, averageHR: 128, averageSpeed: 2.396 }] });
+  assert.equal(laps.length, 1);
+  assert.equal(laps[0].distanceM, 1000);
+  assert.equal(laps[0].durationSec, 417);
+  assert.equal(laps[0].avgHr, 128);
+  assert.equal(laps[0].avgPace, Math.round(1000 / 2.396));
+});
+
+test('mapStreams：按 metricDescriptors 对齐提取心率/配速/步频/海拔', () => {
+  const details = {
+    metricDescriptors: [{ key: 'directTimestamp' }, { key: 'directHeartRate' }, { key: 'directSpeed' }, { key: 'directRunCadence' }, { key: 'directElevation' }],
+    activityDetailMetrics: [
+      { metrics: [1796422208000, 120, 2.5, 171, 10] },
+      { metrics: [1796422215000, 130, 2.4, 172, 11] },
+      { metrics: [1796422222000, 140, 2.3, 173, 12] },
+    ],
+  };
+  const s = garmin.mapStreams(details);
+  assert.deepEqual(s.hr, [120, 130, 140]);
+  assert.deepEqual(s.cadence, [171, 172, 173]);
+  assert.deepEqual(s.alt, [10, 11, 12]);
+  assert.equal(s.pace[0], Math.round(1000 / 2.5));
+  assert.equal(s.sampleSec, 7); // 相邻时间戳差 7000ms
+  assert.equal(garmin.mapStreams({}), null);
+});

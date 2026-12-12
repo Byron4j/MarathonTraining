@@ -53,6 +53,46 @@ async function createClient(config) {
   return client;
 }
 
+// 分圈（lapDTOs）→ activity_laps 统一结构
+function mapLaps(splits) {
+  const laps = (splits && splits.lapDTOs) || [];
+  return laps.map((l) => ({
+    distanceM: l.distance != null ? Math.round(l.distance) : null,
+    durationSec: l.duration != null ? Math.round(l.duration) : null,
+    avgHr: l.averageHR ?? null,
+    avgPace: l.averageSpeed > 0 ? Math.round(1000 / l.averageSpeed) : null,
+  }));
+}
+
+// 详情时间序列（activityDetailMetrics + metricDescriptors）→ activity_streams
+// 指标值按 metricDescriptors 顺序对齐；心率/配速/步频/海拔四条曲线
+function mapStreams(details) {
+  const points = (details && details.activityDetailMetrics) || [];
+  const descs = (details && details.metricDescriptors) || [];
+  if (!points.length || !descs.length) return null;
+  const idx = {};
+  descs.forEach((d, i) => { idx[d.key] = i; });
+  const hr = [];
+  const pace = [];
+  const cadence = [];
+  const alt = [];
+  const timestamps = [];
+  for (const p of points) {
+    const m = p.metrics || [];
+    hr.push(m[idx.directHeartRate] ?? null);
+    const speed = m[idx.directSpeed];
+    pace.push(speed > 0 ? Math.round(1000 / speed) : null);
+    cadence.push(m[idx.directRunCadence] != null ? Math.round(m[idx.directRunCadence]) : null);
+    alt.push(m[idx.directElevation] != null ? Math.round(m[idx.directElevation] * 10) / 10 : null);
+    if (m[idx.directTimestamp]) timestamps.push(m[idx.directTimestamp]);
+  }
+  let sampleSec = 15;
+  if (timestamps.length >= 2) {
+    sampleSec = Math.max(1, Math.round((timestamps[timestamps.length - 1] - timestamps[0]) / 1000 / (timestamps.length - 1)));
+  }
+  return { sampleSec, hr, pace, cadence, alt };
+}
+
 const provider = {
   key: 'garmin',
   name: '佳明 Garmin（本地 token 自动同步）',
@@ -86,6 +126,15 @@ const provider = {
     return out;
   },
 
+  // 拉取单条活动细项：分圈（每公里配速/心率）+ 心率/配速/步频/海拔时间序列
+  async fetchDetails(externalId, ctx = {}) {
+    const client = await createClient(ctx.config || {});
+    const id = Number(externalId);
+    const splits = await client.getActivitySplits(id);
+    const details = await client.getActivityDetails(id);
+    return { laps: mapLaps(splits), streams: mapStreams(details) };
+  },
+
   // Garmin 原始活动 → 统一活动模型（docs/02）
   normalize(raw) {
     const typeKey = raw.activityType && raw.activityType.typeKey;
@@ -111,3 +160,5 @@ const provider = {
 };
 
 module.exports = provider;
+module.exports.mapLaps = mapLaps;
+module.exports.mapStreams = mapStreams;
