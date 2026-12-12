@@ -57,6 +57,22 @@ function insertActivityDetails(db, activityId, laps, streams) {
   }
 }
 
+// 有氧解耦（心率漂移）：前后半段「配速/心率」比值的下降幅度，长距离耐力质量核心指标
+// <5% 优秀（心率漂移小），>10% 提示有氧基础不足或疲劳
+function aerobicDecoupling(streams) {
+  if (!streams || !streams.hr || !streams.pace) return null;
+  const hr = streams.hr.filter((v) => v != null && v > 0);
+  const pace = streams.pace.filter((v) => v != null && v > 0 && v < 1500);
+  const n = Math.min(hr.length, pace.length);
+  if (n < 20) return null;
+  const half = Math.floor(n / 2);
+  const avg = (arr) => arr.reduce((s, x) => s + x, 0) / arr.length;
+  const firstRatio = avg(pace.slice(0, half)) / avg(hr.slice(0, half));
+  const secondRatio = avg(pace.slice(half)) / avg(hr.slice(half));
+  if (!firstRatio || !Number.isFinite(firstRatio) || !Number.isFinite(secondRatio)) return null;
+  return Math.round(((firstRatio - secondRatio) / firstRatio) * 1000) / 10;
+}
+
 function register(router, { db }) {
   // 分页列表（时间倒序）
   router.get('/activities', async (req, res, ctx) => {
@@ -91,7 +107,7 @@ function register(router, { db }) {
       cadence: s.cadence_json ? JSON.parse(s.cadence_json) : [],
       alt: s.alt_json ? JSON.parse(s.alt_json) : [],
     } : null;
-    return { activity: { ...toCamel(row), laps, streams } };
+    return { activity: { ...toCamel(row), laps, streams, decoupling: aerobicDecoupling(streams) } };
   });
 
   // 手动录入

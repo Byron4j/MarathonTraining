@@ -14,6 +14,7 @@ function trimp(a, restingHr, maxHr, gender) {
 }
 
 // ATL = 近 7 天 TRIMP 指数加权；CTL = 近 42 天指数加权；TSB = CTL − ATL
+// 返回当前值 + 逐日趋势序列（App 负荷趋势图用 loadTrend）
 function fitnessLoad(activities, restingHr, maxHr, gender, days = 60) {
   const now = Date.now();
   const dayMs = 86400000;
@@ -25,14 +26,16 @@ function fitnessLoad(activities, restingHr, maxHr, gender, days = 60) {
   }
   let atl = 0;
   let ctl = 0;
-  // 从远到近做指数加权
+  const series = [];
+  // 从远到近做指数加权，逐日记录趋势点
   for (let d = days - 1; d >= 0; d -= 1) {
     const t = daily.get(d) || 0;
     atl += (t - atl) / 7;
     ctl += (t - ctl) / 42;
+    series.push({ date: now - d * dayMs, atl: Math.round(atl * 10) / 10, ctl: Math.round(ctl * 10) / 10, tsb: Math.round((ctl - atl) * 10) / 10 });
   }
   const r1 = (x) => Math.round(x * 10) / 10;
-  return { atl: r1(atl), ctl: r1(ctl), tsb: r1(ctl - atl) };
+  return { atl: r1(atl), ctl: r1(ctl), tsb: r1(ctl - atl), series };
 }
 
 function mondayOfWeek(ts) {
@@ -41,6 +44,41 @@ function mondayOfWeek(ts) {
   const dow = d.getDay() || 7;
   d.setDate(d.getDate() - (dow - 1));
   return d.getTime();
+}
+
+// 基于最新佳明健康指标生成当日训练建议（恢复驱动的针对性指导）
+function todayAdvice(db, userId) {
+  const m = db.prepare('SELECT * FROM daily_metrics WHERE user_id = ? ORDER BY date DESC LIMIT 1').get(userId);
+  if (!m) return null;
+  const tips = [];
+  let level = 'normal';
+  if (m.training_readiness != null) {
+    if (m.training_readiness < 40) {
+      level = 'rest';
+      tips.push(`训练准备度 ${m.training_readiness}（低）：建议休息或极轻松恢复跑`);
+    } else if (m.training_readiness < 65) {
+      level = 'caution';
+      tips.push(`训练准备度 ${m.training_readiness}（中等）：轻松跑为主，避免强度课`);
+    } else {
+      tips.push(`训练准备度 ${m.training_readiness}（高）：身体就绪，可按计划执行质量课`);
+    }
+  }
+  if (m.hrv_status === 'UNBALANCED') {
+    if (level === 'normal') level = 'caution';
+    tips.push('HRV 不平衡：恢复欠佳，强度请保守');
+  }
+  if (m.sleep_seconds && m.sleep_seconds < 6 * 3600) {
+    if (level === 'normal') level = 'caution';
+    tips.push(`睡眠仅 ${(m.sleep_seconds / 3600).toFixed(1)}h：睡眠不足，避免高强度`);
+  }
+  return {
+    level,
+    tips,
+    readinessScore: m.training_readiness,
+    hrvStatus: m.hrv_status,
+    restingHr: m.resting_hr,
+    sleepSeconds: m.sleep_seconds,
+  };
 }
 
 function register(router, { db }) {
@@ -71,12 +109,31 @@ function register(router, { db }) {
 
     const load = fitnessLoad(all, profile.resting_hr, profile.max_hr, profile.gender);
 
+    // 今日课表（App 仪表盘今日课表卡）
+    const todayStr = new Date().toISOString().slice(0, 10);
+    let todayWorkout = null;
+    if (plan) {
+      const w = db.prepare(`SELECT * FROM plan_workouts WHERE plan_id = ? AND date = ? LIMIT 1`).get(plan.id, todayStr);
+      if (w) {
+        todayWorkout = {
+          id: w.id, date: w.date, workoutType: w.workout_type, title: w.title,
+          description: w.description, targetDistanceM: w.target_distance_m,
+          paceMinSec: w.pace_min_sec, paceMaxSec: w.pace_max_sec, hrZone: w.hr_zone, status: w.status,
+        };
+      }
+    }
+
     return {
       weekDistanceM: Math.round(weekDistanceM),
+      weekKm: Math.round(weekDistanceM / 100) / 10, // App 端直接消费公里
       weekCount: thisWeek.length,
       totalActivities: all.length,
       atl: load.atl, ctl: load.ctl, tsb: load.tsb,
+      loadTrend: load.series,
+      planCompletion: planProgress ? planProgress.completionRate : null,
       planProgress,
+      todayWorkout,
+      todayAdvice: todayAdvice(db, userId),
       recentActivities: all.slice(0, 5).map((a) => ({
         id: a.id, provider: a.provider, sport: a.sport, startTime: a.start_time,
         distanceM: a.distance_m, durationSec: a.duration_sec,
