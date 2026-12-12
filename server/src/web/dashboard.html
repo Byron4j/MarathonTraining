@@ -131,7 +131,7 @@ async function loadAll() {
   ];
   document.getElementById('cards').innerHTML = cards.map(c => `<div class="card"><div class="label">${c.label}</div><div class="value" style="font-size:${String(c.value).length > 10 ? '16px' : '24px'}">${c.value}</div><div class="sub">${c.sub}</div></div>`).join('');
 
-  document.getElementById('activities').innerHTML = '<tr><th>日期</th><th>类型</th><th>距离</th><th>配速</th><th>心率</th></tr>' + acts.items.map(a => `<tr><td>${fmtDate(a.startTime)}</td><td><span class="tag ${a.sport === 'run' ? 'run' : 'pending'}">${a.sport === 'run' ? '跑步' : a.sport}</span></td><td>${(a.distanceM / 1000).toFixed(1)} km</td><td>${a.sport === 'run' ? fmtPace(a.avgPaceSecPerKm) + '/km' : '—'}</td><td>${a.avgHr ?? '—'}</td></tr>`).join('');
+  document.getElementById('activities').innerHTML = '<tr><th>日期</th><th>类型</th><th>距离</th><th>配速</th><th>心率</th></tr>' + acts.items.map(a => `<tr onclick="toggleDetail('${a.id}', this)" style="cursor:pointer" title="点击查看分圈与曲线"><td>${fmtDate(a.startTime)}</td><td><span class="tag ${a.sport === 'run' ? 'run' : 'pending'}">${a.sport === 'run' ? '跑步' : a.sport}</span></td><td>${(a.distanceM / 1000).toFixed(1)} km</td><td>${a.sport === 'run' ? fmtPace(a.avgPaceSecPerKm) + '/km' : '—'}</td><td>${a.avgHr ?? '—'}</td></tr>`).join('');
 
   if (active) {
     const detail = await api('/plans/' + active.id);
@@ -153,6 +153,42 @@ async function loadAll() {
   } else {
     document.getElementById('workouts').innerHTML = '<tr><td class="empty">尚未创建训练计划</td></tr>';
   }
+}
+
+async function toggleDetail(id, row) {
+  const next = row.nextElementSibling;
+  if (next && next.classList.contains('detail-row')) { next.remove(); return; }
+  const detailRow = document.createElement('tr');
+  detailRow.className = 'detail-row';
+  detailRow.innerHTML = '<td colspan="5" class="muted">加载细项…</td>';
+  row.after(detailRow);
+  try {
+    const { activity } = await api('/activities/' + id);
+    detailRow.innerHTML = `<td colspan="5" style="background:#11161f">${renderDetail(activity)}</td>`;
+  } catch (e) { detailRow.innerHTML = `<td colspan="5" class="muted">细项加载失败：${e.message}</td>`; }
+}
+
+function sparkline(data, color, label, unit) {
+  const vals = data.filter(v => v != null && Number.isFinite(v));
+  if (vals.length < 2) return '';
+  const min = Math.min(...vals), max = Math.max(...vals), range = (max - min) || 1;
+  const w = 320, h = 36;
+  const pts = data.map((v, i) => v == null ? null : `${(i / (data.length - 1) * w).toFixed(1)},${(h - (v - min) / range * h).toFixed(1)}`).filter(Boolean).join(' ');
+  return `<div style="margin:6px 0"><span class="muted" style="font-size:11px">${label}（${min}~${max}${unit}）</span><svg width="${w}" height="${h}" style="display:block"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5"/></svg></div>`;
+}
+
+function renderDetail(a) {
+  let html = '<div style="padding:6px 0">';
+  if (a.streams && a.streams.hr && a.streams.hr.length > 1) {
+    html += sparkline(a.streams.hr, '#f85149', '心率', ' bpm');
+    html += sparkline(a.streams.pace, '#58a6ff', '配速', ' s/km');
+  }
+  if (a.laps && a.laps.length) {
+    html += '<table style="margin-top:6px;font-size:12px"><tr><th>圈</th><th>距离</th><th>用时</th><th>配速</th><th>心率</th></tr>'
+      + a.laps.map(l => `<tr><td>${l.lapNo}</td><td>${((l.distanceM || 0) / 1000).toFixed(2)}k</td><td>${l.durationSec ? Math.floor(l.durationSec / 60) + ':' + String(l.durationSec % 60).padStart(2, '0') : '—'}</td><td>${fmtPace(l.avgPace)}/km</td><td>${l.avgHr ?? '—'}</td></tr>`).join('') + '</table>';
+  }
+  if ((!a.laps || !a.laps.length) && !a.streams) html += '<span class="muted">该活动暂无细项（历史活动可执行回填脚本补拉）</span>';
+  return html + '</div>';
 }
 
 async function syncNow() {
