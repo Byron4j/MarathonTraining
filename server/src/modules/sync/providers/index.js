@@ -3,14 +3,15 @@
 // 新增平台只需实现 Provider 接口并在此注册；garmin/huawei 预留。
 const mock = require('./mock');
 const coros = require('./coros');
+const garmin = require('./garmin');
 
 const registry = new Map();
 registry.set(mock.key, mock);
 registry.set(coros.key, coros);
+registry.set(garmin.key, garmin);
 
 // 预留键（下一迭代）
 const reserved = [
-  { key: 'garmin', name: '佳明 Garmin（下一迭代，可用文件导入）' },
   { key: 'huawei', name: '华为 Huawei（下一迭代，可用文件导入）' },
 ];
 

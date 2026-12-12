@@ -26,6 +26,19 @@ const config = {
     successRedirect: process.env.COROS_SUCCESS_REDIRECT || 'paceforge://sync/success',
   },
 
+  // 佳明 Garmin：复用 garmin-mcp login 缓存的本地 OAuth token（~/.garmin-mcp/tokens）
+  garmin: {
+    domain: process.env.GARMIN_DOMAIN || 'garmin.cn',
+    tokenDir: process.env.GARMIN_TOKEN_DIR || '', // 空 → provider 内默认 ~/.garmin-mcp/tokens
+    pageSize: Number(process.env.GARMIN_PAGE_SIZE || 50),
+  },
+
+  // 定时自动同步调度器（SYNC_SCHEDULER_ENABLED=false 关闭；默认每 60 分钟）
+  syncScheduler: {
+    enabled: process.env.SYNC_SCHEDULER_ENABLED !== 'false',
+    intervalMin: Number(process.env.SYNC_INTERVAL_MIN || 60),
+  },
+
   httpTimeoutMs: Number(process.env.UPSTREAM_TIMEOUT_MS || 10000),
 };
 
