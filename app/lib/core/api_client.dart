@@ -90,7 +90,7 @@ class ApiClient {
         final String? refresh =
             tokens['refreshToken']?.toString() ?? refreshToken;
         if (access != null) {
-          await storage.saveTokens(accessToken: access, refreshToken: refresh);
+          await storage.saveTokens(accessToken: access, refreshToken: refresh ?? '');
           return true;
         }
       }

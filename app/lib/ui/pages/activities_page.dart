@@ -127,7 +127,7 @@ class _ActivitiesPageState extends State<ActivitiesPage> {
                           title: '选择一条活动查看详情',
                         )
                       : ActivityDetailView(
-                          key: ValueKey<String>(_selectedId),
+                          key: ValueKey<String>(_selectedId!),
                           activityId: _selectedId!,
                         ),
                 ),
