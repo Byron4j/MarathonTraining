@@ -66,6 +66,7 @@
   </header>
   <div class="msg" id="msg"></div>
   <div class="cards" id="cards"></div>
+  <div class="panel" id="metricsPanel" style="margin-bottom:24px;display:none"></div>
   <div class="grid">
     <div class="panel">
       <h2>最近活动</h2>
@@ -115,6 +116,7 @@ async function loadAll() {
   const [acts, conns, plans, profile] = await Promise.all([
     api('/activities?pageSize=15'), api('/sync/connections'), api('/plans'), api('/profile'),
   ]);
+  loadMetrics();
   showApp();
   const garmin = conns.connections.find(c => c.provider === 'garmin');
   document.getElementById('syncText').textContent = garmin ? `佳明已连接 · 最近同步 ${fmtTime(garmin.lastSyncAt)}` : '佳明未连接';
@@ -189,6 +191,36 @@ function renderDetail(a) {
   }
   if ((!a.laps || !a.laps.length) && !a.streams) html += '<span class="muted">该活动暂无细项（历史活动可执行回填脚本补拉）</span>';
   return html + '</div>';
+}
+
+async function loadMetrics() {
+  try {
+    const [daily, athlete] = await Promise.all([api('/metrics/daily?days=1'), api('/metrics/athlete')]);
+    const today = daily.items[0];
+    const am = athlete.metrics;
+    if (!today && !am) return;
+    const panel = document.getElementById('metricsPanel');
+    panel.style.display = 'block';
+    const fmtTime = (s) => s ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}` : '—';
+    const readinessColor = today && today.readinessScore >= 70 ? '#3fb950' : today && today.readinessScore >= 40 ? '#d29922' : '#f85149';
+    let html = '<h2>今日状态与能力指标（佳明全量同步）</h2><div style="display:flex;gap:24px;flex-wrap:wrap;font-size:13px">';
+    if (today) {
+      html += `<div><div class="muted">训练准备度</div><div style="font-size:22px;font-weight:700;color:${readinessColor}">${today.readinessScore ?? '—'}<span style="font-size:12px;color:#8b98a9"> ${today.readinessLevel || ''}</span></div></div>`;
+      html += `<div><div class="muted">睡眠</div><div style="font-size:18px;font-weight:600">${today.sleepSeconds ? (today.sleepSeconds / 3600).toFixed(1) + 'h' : '—'}${today.sleepScore ? ' <span style="font-size:12px;color:#3fb950">' + today.sleepScore + '分</span>' : ''}</div></div>`;
+      html += `<div><div class="muted">HRV</div><div style="font-size:18px;font-weight:600">${today.hrv ?? '—'}<span style="font-size:11px;color:#8b98a9"> ms ${today.hrvStatus === 'BALANCED' ? '平衡' : today.hrvStatus === 'UNBALANCED' ? '不平衡' : ''}</span></div></div>`;
+      html += `<div><div class="muted">静息心率</div><div style="font-size:18px;font-weight:600">${today.restingHr ?? '—'} bpm</div></div>`;
+      html += `<div><div class="muted">压力</div><div style="font-size:18px;font-weight:600">${today.stressAvg ?? '—'}</div></div>`;
+    }
+    if (am) {
+      html += `<div><div class="muted">VO2max</div><div style="font-size:18px;font-weight:600;color:#58a6ff">${am.vo2max ?? '—'}</div></div>`;
+      html += `<div><div class="muted">乳酸阈值心率</div><div style="font-size:18px;font-weight:600">${am.lactateHr ?? '—'} bpm</div></div>`;
+      if (am.racePredictions) {
+        html += `<div><div class="muted">佳明比赛预测</div><div style="font-size:13px;line-height:1.8">5K ${fmtTime(am.racePredictions.time5K)} · 10K ${fmtTime(am.racePredictions.time10K)}<br>半马 <b style="color:#3fb950">${fmtTime(am.racePredictions.timeHalf)}</b> · 全马 ${fmtTime(am.racePredictions.timeFull)}</div></div>`;
+      }
+    }
+    html += '</div>';
+    panel.innerHTML = html;
+  } catch { /* 指标接口失败不影响主界面 */ }
 }
 
 async function syncNow() {
