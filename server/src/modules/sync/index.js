@@ -6,6 +6,7 @@ const tokenCrypto = require('../../lib/crypto');
 const { uuid } = require('../auth');
 const { insertActivity, toCamel } = require('../activities');
 const providers = require('./providers');
+const { runAutomation } = require('./automation');
 const { resolveVdot } = require('../plans/engine');
 const { getProfile } = require('../profile');
 
@@ -136,11 +137,26 @@ async function runSync(db, config, connection) {
       .run(Date.now(), String(err.message).slice(0, 500), connection.id);
     throw err;
   }
-  return { jobId, added, skipped };
+  // 有新活动入库 → 自动标记课表、刷新 weekly_km、自适应重算 active 计划
+  let automation = null;
+  if (added > 0) {
+    try {
+      automation = runAutomation(db, connection.user_id);
+    } catch (err) {
+      console.error('[automation] 同步后自动化失败:', err.message);
+    }
+  }
+  return { jobId, added, skipped, automation };
 }
 
 function register(router, { db, config }) {
   router.get('/sync/providers', async () => ({ providers: providers.listProviders(config) }));
+
+  router.get('/sync/scheduler', async () => ({
+    enabled: config.syncScheduler ? config.syncScheduler.enabled : false,
+    intervalMin: config.syncScheduler ? config.syncScheduler.intervalMin : null,
+    note: '服务启动后按间隔自动同步所有佳明连接；新活动将自动标记课表、刷新周跑量并重算 active 计划',
+  }));
 
   router.get('/sync/connections', async (req, res, ctx) => {
     const rows = db.prepare('SELECT * FROM sync_connections WHERE user_id = ? ORDER BY created_at DESC')
@@ -161,7 +177,7 @@ function register(router, { db, config }) {
       const state = signState(config, ctx.user.id);
       return { provider: key, authorizeUrl: provider.authorizeUrl(config, state), state };
     }
-    const tokenSet = await provider.connect(ctx.body || {});
+    const tokenSet = await provider.connect(ctx.body || {}, config);
     const id = upsertConnection(db, ctx.user.id, key, tokenSet);
     const row = db.prepare('SELECT * FROM sync_connections WHERE id = ?').get(id);
     return { connection: connToCamel(row) };

@@ -11,6 +11,7 @@ const authModule = require('./modules/auth');
 const profileModule = require('./modules/profile');
 const activitiesModule = require('./modules/activities');
 const syncModule = require('./modules/sync');
+const { startScheduler } = require('./modules/sync/scheduler');
 const plansModule = require('./modules/plans');
 const statsModule = require('./modules/stats');
 
@@ -84,7 +85,12 @@ function createApp(options = {}) {
 function createServer(options = {}) {
   const app = createApp(options);
   const server = http.createServer(app.router.handler());
-  return { server, ...app };
+  // 定时自动同步（默认开启，SYNC_SCHEDULER_ENABLED=false 或 options 关闭；测试时不启动）
+  let scheduler = null;
+  if (options.scheduler !== false && app.config.syncScheduler && app.config.syncScheduler.enabled) {
+    scheduler = startScheduler(app.db, app.config, options.schedulerOptions || {});
+  }
+  return { server, scheduler, ...app };
 }
 
 if (require.main === module) {

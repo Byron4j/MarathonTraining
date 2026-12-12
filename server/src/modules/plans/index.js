@@ -68,6 +68,48 @@ function planToCamel(row) {
   };
 }
 
+// 计划自适应核心逻辑（路由 /plans/:id/adapt 与同步后自动化共用）
+function adaptPlan(db, plan) {
+  const today = new Date().toISOString().slice(0, 10);
+  const twoWeeksAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  const recent = db.prepare(`SELECT status FROM plan_workouts
+    WHERE plan_id = ? AND date >= ? AND date <= ? AND workout_type != 'REST'`)
+    .all(plan.id, twoWeeksAgo, today);
+  const done = recent.filter((r) => r.status === 'done').length;
+  const missed = recent.filter((r) => r.status === 'missed' || r.status === 'skipped').length;
+
+  const profile = getProfile(db, plan.user_id) || {};
+  const pbVdot = engine.vdotFromPbs({
+    pb5kSec: profile.pb_5k_sec, pb10kSec: profile.pb_10k_sec,
+    pbHalfSec: profile.pb_half_sec, pbFullSec: profile.pb_full_sec,
+  });
+  const hasNewPb = pbVdot !== null && plan.vdot !== null && pbVdot - plan.vdot >= 1;
+
+  const suggestion = engine.adaptSuggestion(done, missed, hasNewPb);
+
+  const future = db.prepare(`SELECT * FROM plan_workouts WHERE plan_id = ? AND date > ? AND status = 'pending'`)
+    .all(plan.id, today);
+  let adjusted = 0;
+  if (suggestion.action !== 'maintain') {
+    const upd = db.prepare(`UPDATE plan_workouts SET target_distance_m = ?, target_duration_sec = ?,
+      workout_type = ?, title = ? WHERE id = ?`);
+    for (const w of future) {
+      let type = w.workout_type;
+      let title = w.title;
+      if (suggestion.action === 'reduce_intensity' && type === 'I') { type = 'T'; title = title.replace('间歇', '节奏'); }
+      const newDist = w.target_distance_m ? Math.round(w.target_distance_m * suggestion.volumeFactor) : null;
+      const newDur = w.target_duration_sec ? Math.round(w.target_duration_sec * suggestion.volumeFactor) : null;
+      upd.run(newDist, newDur, type, title, w.id);
+      adjusted += 1;
+    }
+  }
+  return {
+    suggestion,
+    window: { from: twoWeeksAgo, to: today, done, missed },
+    adjustedFutureWorkouts: adjusted,
+  };
+}
+
 function register(router, { db }) {
   // 目标类型、课型、默认参数说明
   router.get('/plans/options', async () => ({
@@ -190,47 +232,7 @@ function register(router, { db }) {
     const plan = db.prepare('SELECT * FROM training_plans WHERE id = ? AND user_id = ?')
       .get(ctx.params.id, ctx.user.id);
     if (!plan) throw errors.notFound('计划不存在');
-
-    const today = new Date().toISOString().slice(0, 10);
-    const twoWeeksAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
-    const recent = db.prepare(`SELECT status FROM plan_workouts
-      WHERE plan_id = ? AND date >= ? AND date <= ? AND workout_type != 'REST'`)
-      .all(plan.id, twoWeeksAgo, today);
-    const done = recent.filter((r) => r.status === 'done').length;
-    const missed = recent.filter((r) => r.status === 'missed' || r.status === 'skipped').length;
-
-    // 新 PB 检测：档案 PB 对应 VDOT 高于计划快照 VDOT
-    const profile = getProfile(db, ctx.user.id) || {};
-    const pbVdot = engine.vdotFromPbs({
-      pb5kSec: profile.pb_5k_sec, pb10kSec: profile.pb_10k_sec,
-      pbHalfSec: profile.pb_half_sec, pbFullSec: profile.pb_full_sec,
-    });
-    const hasNewPb = pbVdot !== null && plan.vdot !== null && pbVdot - plan.vdot >= 1;
-
-    const suggestion = engine.adaptSuggestion(done, missed, hasNewPb);
-
-    // 重算后续：未来 pending 课表按 volumeFactor 调整量；降强度时 I→T
-    const future = db.prepare(`SELECT * FROM plan_workouts WHERE plan_id = ? AND date > ? AND status = 'pending'`)
-      .all(plan.id, today);
-    let adjusted = 0;
-    if (suggestion.action !== 'maintain') {
-      const upd = db.prepare(`UPDATE plan_workouts SET target_distance_m = ?, target_duration_sec = ?,
-        workout_type = ?, title = ? WHERE id = ?`);
-      for (const w of future) {
-        let type = w.workout_type;
-        let title = w.title;
-        if (suggestion.action === 'reduce_intensity' && type === 'I') { type = 'T'; title = title.replace('间歇', '节奏'); }
-        const newDist = w.target_distance_m ? Math.round(w.target_distance_m * suggestion.volumeFactor) : null;
-        const newDur = w.target_duration_sec ? Math.round(w.target_duration_sec * suggestion.volumeFactor) : null;
-        upd.run(newDist, newDur, type, title, w.id);
-        adjusted += 1;
-      }
-    }
-    return {
-      suggestion,
-      window: { from: twoWeeksAgo, to: today, done, missed },
-      adjustedFutureWorkouts: adjusted,
-    };
+    return adaptPlan(db, plan);
   });
 
   // 归档
@@ -242,4 +244,4 @@ function register(router, { db }) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, adaptPlan };
