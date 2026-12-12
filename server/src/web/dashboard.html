@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PaceForge · 马拉松训练</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f1419; color: #e6edf3; min-height: 100vh; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; }
+  h1 { font-size: 22px; font-weight: 700; }
+  h1 span { color: #3fb950; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; background: #1c2330; border: 1px solid #2d3646; padding: 6px 12px; border-radius: 20px; font-size: 13px; color: #9da7b3; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; }
+  .dot.gray { background: #6e7681; }
+  .btn { background: #3fb950; color: #0f1419; border: none; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .btn.secondary { background: #1c2330; color: #e6edf3; border: 1px solid #2d3646; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { background: #161c26; border: 1px solid #232c3b; border-radius: 12px; padding: 16px; }
+  .card .label { font-size: 12px; color: #8b98a9; margin-bottom: 6px; }
+  .card .value { font-size: 24px; font-weight: 700; }
+  .card .sub { font-size: 12px; color: #8b98a9; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: #161c26; border: 1px solid #232c3b; border-radius: 12px; padding: 16px; }
+  .panel h2 { font-size: 15px; margin-bottom: 12px; color: #c9d4e0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: #8b98a9; font-weight: 500; padding: 8px 6px; border-bottom: 1px solid #232c3b; }
+  td { padding: 8px 6px; border-bottom: 1px solid #1c2330; }
+  tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; background: #1c2b21; color: #3fb950; }
+  .tag.pending { background: #1c2330; color: #8b98a9; }
+  .tag.run { background: #14283d; color: #58a6ff; }
+  .msg { padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; display: none; }
+  .msg.ok { display: block; background: #1c2b21; color: #3fb950; }
+  .msg.err { display: block; background: #3d1f24; color: #f85149; }
+  #loginView { position: fixed; inset: 0; background: #0f1419; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .login-box { background: #161c26; border: 1px solid #232c3b; border-radius: 16px; padding: 32px; width: 340px; }
+  .login-box h1 { margin-bottom: 24px; text-align: center; }
+  .login-box input { width: 100%; background: #0f1419; border: 1px solid #2d3646; color: #e6edf3; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 14px; }
+  .login-box .btn { width: 100%; padding: 12px; }
+  .muted { color: #8b98a9; font-size: 12px; }
+  .empty { color: #8b98a9; font-size: 13px; padding: 20px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div id="loginView">
+  <div class="login-box">
+    <h1>🏃 Pace<span>Forge</span></h1>
+    <input id="email" placeholder="邮箱" value="runner@paceforge.local">
+    <input id="password" type="password" placeholder="密码" value="Runner2026!">
+    <button class="btn" onclick="login()">登 录</button>
+    <p class="muted" style="margin-top:12px;text-align:center" id="loginErr"></p>
+  </div>
+</div>
+
+<div class="container" id="app" style="display:none">
+  <header>
+    <h1>🏃 Pace<span>Forge</span> <span class="muted" style="font-size:13px;font-weight:400">马拉松训练</span></h1>
+    <div style="display:flex;gap:10px;align-items:center">
+      <span class="badge"><span class="dot" id="syncDot"></span><span id="syncText">佳明同步</span></span>
+      <button class="btn" id="syncBtn" onclick="syncNow()">立即同步</button>
+    </div>
+  </header>
+  <div class="msg" id="msg"></div>
+  <div class="cards" id="cards"></div>
+  <div class="grid">
+    <div class="panel">
+      <h2>最近活动</h2>
+      <table id="activities"></table>
+    </div>
+    <div class="panel">
+      <h2 id="planTitle">本周课表</h2>
+      <table id="workouts"></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/api/v1';
+let token = localStorage.getItem('pf_token') || '';
+
+async function api(path, options = {}) {
+  const resp = await fetch(API + path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(options.headers || {}) },
+  });
+  if (resp.status === 401) { showLogin(); throw new Error('登录已过期'); }
+  const json = await resp.json();
+  if (!resp.ok) throw new Error(json.error?.message || ('HTTP ' + resp.status));
+  return json;
+}
+
+function showLogin() { document.getElementById('loginView').style.display = 'flex'; document.getElementById('app').style.display = 'none'; }
+function showApp() { document.getElementById('loginView').style.display = 'none'; document.getElementById('app').style.display = 'block'; }
+function toast(text, ok = true) { const m = document.getElementById('msg'); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err'); setTimeout(() => m.className = 'msg', 5000); }
+const fmtPace = s => s ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '—';
+const fmtDate = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const fmtTime = ts => ts ? new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+async function login() {
+  try {
+    const r = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: document.getElementById('email').value, password: document.getElementById('password').value }) });
+    const j = await r.json();
+    if (!r.ok) { document.getElementById('loginErr').textContent = j.error?.message || '登录失败'; return; }
+    token = j.tokens.accessToken;
+    localStorage.setItem('pf_token', token);
+    await loadAll();
+  } catch (e) { document.getElementById('loginErr').textContent = e.message; }
+}
+
+async function loadAll() {
+  const [acts, conns, plans, profile] = await Promise.all([
+    api('/activities?pageSize=15'), api('/sync/connections'), api('/plans'), api('/profile'),
+  ]);
+  showApp();
+  const garmin = conns.connections.find(c => c.provider === 'garmin');
+  document.getElementById('syncText').textContent = garmin ? `佳明已连接 · 最近同步 ${fmtTime(garmin.lastSyncAt)}` : '佳明未连接';
+  document.getElementById('syncDot').className = 'dot' + (garmin ? '' : ' gray');
+  window._garminConn = garmin;
+
+  const totalKm = acts.items.reduce((s, a) => s + a.distanceM, 0) / 1000;
+  const active = plans.plans.find(p => p.status === 'active');
+  const cards = [
+    { label: '活动总数', value: acts.total, sub: '全部已同步记录' },
+    { label: '近 15 次跑量', value: totalKm.toFixed(1) + ' km', sub: '按最新活动计' },
+    { label: '周跑量（档案）', value: (profile.profile.weeklyKm ?? '—') + ' km', sub: '近 28 天自动计算' },
+    { label: '当前计划', value: active ? active.name : '无', sub: active ? `比赛日 ${active.raceDate} · VDOT ${active.vdot}` : '尚未创建' },
+  ];
+  document.getElementById('cards').innerHTML = cards.map(c => `<div class="card"><div class="label">${c.label}</div><div class="value" style="font-size:${String(c.value).length > 10 ? '16px' : '24px'}">${c.value}</div><div class="sub">${c.sub}</div></div>`).join('');
+
+  document.getElementById('activities').innerHTML = '<tr><th>日期</th><th>类型</th><th>距离</th><th>配速</th><th>心率</th></tr>' + acts.items.map(a => `<tr><td>${fmtDate(a.startTime)}</td><td><span class="tag ${a.sport === 'run' ? 'run' : 'pending'}">${a.sport === 'run' ? '跑步' : a.sport}</span></td><td>${(a.distanceM / 1000).toFixed(1)} km</td><td>${a.sport === 'run' ? fmtPace(a.avgPaceSecPerKm) + '/km' : '—'}</td><td>${a.avgHr ?? '—'}</td></tr>`).join('');
+
+  if (active) {
+    const detail = await api('/plans/' + active.id);
+    const today = new Date(); const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+    const mondayStr = monday.toISOString().slice(0, 10);
+    const sundayStr = new Date(monday.getTime() + 6 * 86400000).toISOString().slice(0, 10);
+    const week = detail.workouts.filter(w => w.date >= mondayStr && w.date <= sundayStr);
+    document.getElementById('planTitle').textContent = `本周课表 · ${active.name}`;
+    document.getElementById('workouts').innerHTML = '<tr><th>日期</th><th>内容</th><th>状态</th></tr>' + (week.length ? week.map(w => `<tr><td>${w.date.slice(5)}</td><td>${w.title}</td><td><span class="tag ${w.status === 'done' ? '' : 'pending'}">${w.status === 'done' ? '✓ 已完成' : '待执行'}</span></td></tr>`).join('') : '<tr><td colspan="3" class="empty">本周无课表</td></tr>');
+  } else {
+    document.getElementById('workouts').innerHTML = '<tr><td class="empty">尚未创建训练计划</td></tr>';
+  }
+}
+
+async function syncNow() {
+  if (!window._garminConn) { toast('未找到佳明连接', false); return; }
+  const btn = document.getElementById('syncBtn'); btn.disabled = true; btn.textContent = '同步中…';
+  try {
+    const r = await api('/sync/connections/' + window._garminConn.id + '/sync', { method: 'POST' });
+    toast(`同步完成：新增 ${r.added} 条，跳过 ${r.skipped} 条${r.automation ? '，已自动更新课表与计划' : ''}`);
+    await loadAll();
+  } catch (e) { toast('同步失败：' + e.message, false); }
+  btn.disabled = false; btn.textContent = '立即同步';
+}
+
+if (token) { loadAll().catch(() => showLogin()); }
+</script>
+</body>
+</html>

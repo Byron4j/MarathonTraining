@@ -2,6 +2,8 @@
 // 入口：加载配置、建库、启动 HTTP（docs/01-系统架构设计.md 第 3/6 节）
 // 启动：node server/src/index.js（默认 :8080，DB 文件 server/data/app.db，自动建目录）
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const config = require('./config');
 const { openDatabase } = require('./db/connection');
 const { Router, errors } = require('./lib/http');
@@ -19,6 +21,9 @@ const statsModule = require('./modules/stats');
 const PUBLIC_PATHS = new Set([
   'GET /health',
   'GET /api/v1/health',
+  'GET /',
+  'GET /dashboard.html',
+  'GET /favicon.ico',
   'POST /api/v1/auth/register',
   'POST /api/v1/auth/login',
   'POST /api/v1/auth/refresh',
@@ -66,6 +71,16 @@ function createApp(options = {}) {
   const health = async () => ({ status: 'ok', version: cfg.version });
   router.get('/health', health);
   router.get(`${cfg.apiBase}/health`, health);
+
+  // Web Dashboard（零依赖单页，浏览器直接打开 http://localhost:8080/）
+  const serveDashboard = async (req, res) => {
+    const html = fs.readFileSync(path.join(__dirname, 'web', 'dashboard.html'), 'utf8');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  };
+  router.get('/', serveDashboard);
+  router.get('/dashboard.html', serveDashboard);
+  router.get('/favicon.ico', async (req, res) => { res.writeHead(204); res.end(); });
 
   // 业务模块（统一挂在 /api/v1 下）
   const api = new Router();
