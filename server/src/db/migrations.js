@@ -145,6 +145,53 @@ const migrations = [
       `);
     },
   },
+  {
+    version: 2,
+    up(db) {
+      db.exec(`
+        -- 每日健康与训练指标（一天一行，upsert 按 user_id+date 去重）
+        CREATE TABLE daily_metrics (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          date TEXT NOT NULL,
+          sleep_seconds INTEGER,
+          sleep_score INTEGER,
+          hrv REAL,
+          hrv_status TEXT,
+          resting_hr INTEGER,
+          stress_avg INTEGER,
+          body_battery_high INTEGER,
+          body_battery_low INTEGER,
+          spo2_avg REAL,
+          respiration REAL,
+          steps INTEGER,
+          training_readiness INTEGER,
+          readiness_level TEXT,
+          vo2max REAL,
+          training_status TEXT,
+          raw_json TEXT,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, date)
+        );
+
+        -- 运动员长期指标快照：VO2max、乳酸阈值、比赛预测、个人纪录、设备、装备等
+        CREATE TABLE athlete_metrics (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          vo2max REAL,
+          vo2max_date TEXT,
+          lactate_hr INTEGER,
+          race_predictions_json TEXT,
+          personal_records_json TEXT,
+          fitness_age REAL,
+          endurance_score REAL,
+          hr_zones_json TEXT,
+          devices_json TEXT,
+          gear_json TEXT,
+          profile_json TEXT,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 module.exports = { migrations };

@@ -7,6 +7,7 @@ const { uuid } = require('../auth');
 const { insertActivity, insertActivityDetails, toCamel } = require('../activities');
 const providers = require('./providers');
 const { runAutomation } = require('./automation');
+const { upsertDailyMetrics, upsertAthleteMetrics, calibrateRestingHr } = require('../metrics');
 const { resolveVdot } = require('../plans/engine');
 const { getProfile } = require('../profile');
 
@@ -147,6 +148,25 @@ async function runSync(db, config, connection) {
     db.prepare('UPDATE sync_connections SET last_sync_at=?, last_error=? WHERE id=?')
       .run(Date.now(), String(err.message).slice(0, 500), connection.id);
     throw err;
+  }
+  // 全量指标同步：每日健康（睡眠/HRV/静息心率/压力/BodyBattery/Readiness）+ 运动员快照
+  // （VO2max/乳酸阈值/比赛预测/个人纪录/设备/装备）。与是否有新活动无关，每次同步都刷新。
+  if (provider.fetchDailyMetrics) {
+    try {
+      const dm = await provider.fetchDailyMetrics({ config });
+      upsertDailyMetrics(db, connection.user_id, dm);
+      calibrateRestingHr(db, connection.user_id, dm);
+    } catch (err) {
+      console.error(`[sync] 每日指标同步失败: ${err.message}`);
+    }
+  }
+  if (provider.fetchAthleteMetrics) {
+    try {
+      const am = await provider.fetchAthleteMetrics({ config });
+      upsertAthleteMetrics(db, connection.user_id, am);
+    } catch (err) {
+      console.error(`[sync] 运动员快照同步失败: ${err.message}`);
+    }
   }
   // 有新活动入库 → 自动标记课表、刷新 weekly_km、自适应重算 active 计划
   let automation = null;

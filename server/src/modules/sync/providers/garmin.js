@@ -53,6 +53,15 @@ async function createClient(config) {
   return client;
 }
 
+// 单个接口容错调用：失败返回 null 而非中断全量同步
+async function safeCall(fn) {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
 // 分圈（lapDTOs）→ activity_laps 统一结构
 function mapLaps(splits) {
   const laps = (splits && splits.lapDTOs) || [];
@@ -133,6 +142,83 @@ const provider = {
     const splits = await client.getActivitySplits(id);
     const details = await client.getActivityDetails(id);
     return { laps: mapLaps(splits), streams: mapStreams(details) };
+  },
+
+  // 当日健康 + 训练指标全量拉取（每个接口独立容错，失败项为 null 不阻塞整体）
+  async fetchDailyMetrics(ctx = {}) {
+    const client = await createClient(ctx.config || {});
+    const [sleep, hrv, heartRate, stress, bodyBattery, readiness, vo2max, trainingStatus, summary, spo2, respiration] = await Promise.all([
+      safeCall(() => client.getSleep()),
+      safeCall(() => client.getHrv()),
+      safeCall(() => client.getHeartRate()),
+      safeCall(() => client.getStress()),
+      safeCall(() => client.getBodyBattery()),
+      safeCall(() => client.getTrainingReadiness()),
+      safeCall(() => client.getVo2Max()),
+      safeCall(() => client.getTrainingStatus()),
+      safeCall(() => client.getDailySummary()),
+      safeCall(() => client.getSpO2()),
+      safeCall(() => client.getRespiration()),
+    ]);
+    const r0 = Array.isArray(readiness) ? readiness[0] : readiness;
+    const tsData = trainingStatus && trainingStatus.mostRecentTrainingStatus
+      && trainingStatus.mostRecentTrainingStatus.latestTrainingStatusData;
+    const tsFirst = tsData ? Object.values(tsData)[0] : null;
+    return {
+      date: (heartRate && heartRate.calendarDate) || (sleep && sleep.calendarDate) || new Date().toISOString().slice(0, 10),
+      sleepSeconds: sleep && sleep.sleepTimeSeconds,
+      sleepScore: r0 && r0.sleepScore,
+      hrv: hrv && hrv.hrvSummary && hrv.hrvSummary.lastNightAvg,
+      hrvStatus: hrv && hrv.hrvSummary && hrv.hrvSummary.status,
+      restingHr: heartRate && heartRate.restingHeartRate,
+      stressAvg: stress && stress.avgStressLevel,
+      bodyBatteryHigh: bodyBattery && bodyBattery.bodyBatteryValuesArray && bodyBattery.bodyBatteryValuesArray.length
+        ? Math.max(...bodyBattery.bodyBatteryValuesArray.map((x) => x[1] || 0)) : null,
+      bodyBatteryLow: bodyBattery && bodyBattery.bodyBatteryValuesArray && bodyBattery.bodyBatteryValuesArray.length
+        ? Math.min(...bodyBattery.bodyBatteryValuesArray.map((x) => x[1] || 0)) : null,
+      spo2Avg: spo2 && (spo2.averageSpO2 ?? spo2.avgSpO2 ?? null),
+      respiration: respiration && (respiration.avgRespirationValue ?? respiration.averageRespiration ?? null),
+      steps: summary && summary.steps,
+      readinessScore: r0 && r0.score,
+      readinessLevel: r0 && r0.level,
+      vo2max: vo2max && vo2max.generic && vo2max.generic.vo2MaxValue,
+      trainingStatus: tsFirst && tsFirst.trainingStatusFeedbackPhrase,
+    };
+  },
+
+  // 运动员长期指标快照：VO2max、乳酸阈值、比赛预测、个人纪录、体能年龄、设备、装备、资料
+  async fetchAthleteMetrics(ctx = {}) {
+    const client = await createClient(ctx.config || {});
+    const [vo2max, lactate, predictions, prs, fitnessAge, endurance, devices, gear, profile, hrZones] = await Promise.all([
+      safeCall(() => client.getVo2Max()),
+      safeCall(() => client.getLactateThreshold()),
+      safeCall(() => client.getRacePredictions()),
+      safeCall(() => client.getPersonalRecords()),
+      safeCall(() => client.getFitnessAge()),
+      safeCall(() => client.getEnduranceScore()),
+      safeCall(() => client.getDevices()),
+      safeCall(() => client.getGear()),
+      safeCall(() => client.getUserProfile()),
+      safeCall(() => client.getHeartRateZones()),
+    ]);
+    const lt = Array.isArray(lactate) ? lactate.find((x) => x && x.hearRate) : null;
+    return {
+      vo2max: vo2max && vo2max.generic && vo2max.generic.vo2MaxValue,
+      vo2maxDate: vo2max && vo2max.generic && vo2max.generic.calendarDate,
+      lactateHr: lt && lt.hearRate,
+      racePredictions: predictions ? {
+        time5K: predictions.time5K, time10K: predictions.time10K,
+        timeHalf: predictions.timeHalfMarathon, timeFull: predictions.timeMarathon,
+        calendarDate: predictions.calendarDate,
+      } : null,
+      personalRecords: prs || null,
+      fitnessAge: fitnessAge && (fitnessAge.fitnessAge ?? fitnessAge.chronologicalFitnessAge ?? null),
+      enduranceScore: endurance && (endurance.enduranceScore ?? endurance.totalScore ?? null),
+      devices: devices || null,
+      gear: gear || null,
+      profile: profile || null,
+      hrZones: hrZones || null,
+    };
   },
 
   // Garmin 原始活动 → 统一活动模型（docs/02）
