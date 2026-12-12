@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const garmin = require('../src/modules/sync/providers/garmin');
-const { autoMarkWorkouts, updateWeeklyKm, localDateStr } = require('../src/modules/sync/automation');
+const { autoMarkWorkouts, updateWeeklyKm, localDateStr, calibrateQualityPaces } = require('../src/modules/sync/automation');
 const { startScheduler } = require('../src/modules/sync/scheduler');
 const { openDatabase } = require('../src/db/connection');
 const { uuid } = require('../src/modules/auth');
@@ -113,4 +113,62 @@ test('scheduler：无连接时启动/状态/停止安全', () => {
   assert.equal(s.status().enabled, true);
   assert.equal(s.status().intervalMin, 60);
   s.stop();
+});
+
+// 构造配速校准场景：plan + 已完成的 T 课（关联活动）+ 未来 pending T 课
+function seedCalibration(db, { actualPace, avgHr, samples }) {
+  seedUser(db);
+  const planId = uuid();
+  db.prepare(`INSERT INTO training_plans (id,user_id,name,race_type,start_date,weeks,sessions_per_week,status,created_at)
+    VALUES (?,?,?,?,?,?,?,'active',1)`).run(planId, 'u1', 'p', 'half', '2026-12-07', 4, 5);
+  const insW = db.prepare(`INSERT INTO plan_workouts (id,plan_id,date,week_no,day_of_week,workout_type,title,target_distance_m,pace_min_sec,pace_max_sec,status,activity_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+  for (let i = 0; i < samples; i += 1) {
+    const actId = `act-${i}`;
+    db.prepare(`INSERT INTO activities (id,user_id,provider,external_id,sport,start_time,duration_sec,distance_m,avg_pace_sec_per_km,avg_hr,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,1)`).run(actId, 'u1', 'garmin', actId, 'run', Date.now() - (i + 1) * 86400000, 2400, 6000, actualPace, avgHr);
+    const date = new Date(Date.now() - (i + 1) * 86400000).toISOString().slice(0, 10);
+    insW.run(uuid(), planId, date, 1, 2, 'T', '节奏课', 6000, 355, 365, 'done', actId);
+  }
+  const futureDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const futureId = uuid();
+  insW.run(futureId, planId, futureDate, 2, 2, 'T', '未来节奏课', 6000, 355, 365, 'pending', null);
+  return { planId, futureId };
+}
+
+test('配速校准：样本不足 2 次不调整', () => {
+  const db = openDatabase(':memory:');
+  const { planId, futureId } = seedCalibration(db, { actualPace: 420, avgHr: 165, samples: 1 });
+  const r = calibrateQualityPaces(db, db.prepare('SELECT * FROM training_plans WHERE id = ?').get(planId));
+  assert.equal(r.adjusted, 0);
+  assert.equal(db.prepare('SELECT pace_min_sec FROM plan_workouts WHERE id = ?').get(futureId).pace_min_sec, 355);
+});
+
+test('配速校准：偏慢且心率高 → 后续质量课 +15s/km', () => {
+  const db = openDatabase(':memory:');
+  const { planId, futureId } = seedCalibration(db, { actualPace: 420, avgHr: 165, samples: 2 });
+  const r = calibrateQualityPaces(db, db.prepare('SELECT * FROM training_plans WHERE id = ?').get(planId));
+  assert.equal(r.direction, 'slower');
+  assert.equal(r.adjusted, 1);
+  const w = db.prepare('SELECT pace_min_sec, pace_max_sec FROM plan_workouts WHERE id = ?').get(futureId);
+  assert.equal(w.pace_min_sec, 370);
+  assert.equal(w.pace_max_sec, 380);
+});
+
+test('配速校准：达标且心率轻松 → 后续质量课 −10s/km 进阶', () => {
+  const db = openDatabase(':memory:');
+  const { planId, futureId } = seedCalibration(db, { actualPace: 350, avgHr: 150, samples: 2 });
+  const r = calibrateQualityPaces(db, db.prepare('SELECT * FROM training_plans WHERE id = ?').get(planId));
+  assert.equal(r.direction, 'faster');
+  const w = db.prepare('SELECT pace_min_sec, pace_max_sec FROM plan_workouts WHERE id = ?').get(futureId);
+  assert.equal(w.pace_min_sec, 345);
+  assert.equal(w.pace_max_sec, 355);
+});
+
+test('配速校准：表现正常（达标但心率偏高）→ 不调整', () => {
+  const db = openDatabase(':memory:');
+  const { planId, futureId } = seedCalibration(db, { actualPace: 350, avgHr: 170, samples: 2 });
+  const r = calibrateQualityPaces(db, db.prepare('SELECT * FROM training_plans WHERE id = ?').get(planId));
+  assert.equal(r.adjusted, 0);
+  assert.equal(db.prepare('SELECT pace_min_sec FROM plan_workouts WHERE id = ?').get(futureId).pace_min_sec, 355);
 });
