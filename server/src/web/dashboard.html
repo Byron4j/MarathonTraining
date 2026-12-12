@@ -137,10 +137,19 @@ async function loadAll() {
     const detail = await api('/plans/' + active.id);
     const today = new Date(); const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     const mondayStr = monday.toISOString().slice(0, 10);
-    const sundayStr = new Date(monday.getTime() + 6 * 86400000).toISOString().slice(0, 10);
-    const week = detail.workouts.filter(w => w.date >= mondayStr && w.date <= sundayStr);
-    document.getElementById('planTitle').textContent = `本周课表 · ${active.name}`;
-    document.getElementById('workouts').innerHTML = '<tr><th>日期</th><th>内容</th><th>状态</th></tr>' + (week.length ? week.map(w => `<tr><td>${w.date.slice(5)}</td><td>${w.title}</td><td><span class="tag ${w.status === 'done' ? '' : 'pending'}">${w.status === 'done' ? '✓ 已完成' : '待执行'}</span></td></tr>`).join('') : '<tr><td colspan="3" class="empty">本周无课表</td></tr>');
+    // 全周期课表：本周起至比赛日，按周分组
+    const upcoming = detail.workouts.filter(w => w.date >= mondayStr);
+    const byWeek = {};
+    for (const w of upcoming) { (byWeek[w.weekNo] = byWeek[w.weekNo] || []).push(w); }
+    document.getElementById('planTitle').textContent = `训练课表 · ${active.name}（目标 ${active.goalTimeSec ? Math.floor(active.goalTimeSec / 3600) + ':' + String(Math.floor(active.goalTimeSec % 3600 / 60)).padStart(2, '0') : '完赛'}）`;
+    const weekNames = { 0: '本周', 1: '第 1 周', 2: '第 2 周', 3: '第 3 周', 4: '第 4 周' };
+    let html = '';
+    for (const wk of Object.keys(byWeek).sort((a, b) => a - b)) {
+      const rows = byWeek[wk];
+      html += `<tr><td colspan="3" style="background:#1c2330;color:#8b98a9;font-size:12px;padding:6px">${weekNames[wk] || '第 ' + wk + ' 周'} · ${rows[0].date.slice(5)} 起</td></tr>`;
+      html += rows.map(w => `<tr><td style="white-space:nowrap">${w.date.slice(5)} 周${'日一二三四五六'[new Date(w.date + 'T00:00:00').getDay()]}</td><td><div>${w.title}</div><div class="muted" style="font-size:11px">${(w.description || '').slice(0, 42)}</div></td><td><span class="tag ${w.status === 'done' ? '' : 'pending'}">${w.status === 'done' ? '✓' : w.workoutType === 'REST' ? '休' : '待'}</span></td></tr>`).join('');
+    }
+    document.getElementById('workouts').innerHTML = '<tr><th>日期</th><th>内容</th><th>状态</th></tr>' + (html || '<tr><td colspan="3" class="empty">本周起无课表</td></tr>');
   } else {
     document.getElementById('workouts').innerHTML = '<tr><td class="empty">尚未创建训练计划</td></tr>';
   }
