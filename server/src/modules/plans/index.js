@@ -5,23 +5,47 @@ const { uuid } = require('../auth');
 const engine = require('./engine');
 const { getProfile } = require('../profile');
 
+// 近 90 天最佳长距离活动反推 VDOT：比历史 PB 更能代表当前状态
+function currentVdotFromActivities(db, userId) {
+  const since = Date.now() - 90 * 86400000;
+  const runs = db.prepare(`SELECT distance_m, duration_sec FROM activities
+    WHERE user_id = ? AND sport = 'run' AND distance_m >= 15000 AND start_time >= ?`).all(userId, since);
+  let best = null;
+  for (const r of runs) {
+    if (!r.distance_m || !r.duration_sec) continue;
+    const v = engine.vdotFromRace(r.distance_m, r.duration_sec);
+    if (best === null || v > best) best = v;
+  }
+  return best;
+}
+
 function buildInput(db, userId, body) {
   const profile = getProfile(db, userId) || {};
+  const pbs = {
+    pb5kSec: body.pb5kSec ?? profile.pb_5k_sec,
+    pb10kSec: body.pb10kSec ?? profile.pb_10k_sec,
+    pbHalfSec: body.pbHalfSec ?? profile.pb_half_sec,
+    pbFullSec: body.pbFullSec ?? profile.pb_full_sec,
+  };
+  // VDOT 决策：显式指定 > 当前状态值（近 90 天活动与历史 PB 的较低者，避免历史 PB 高估当前能力）
+  let vdot = body.vdot != null ? Number(body.vdot) : null;
+  if (vdot == null) {
+    const pbVdot = engine.vdotFromPbs(pbs);
+    const recentVdot = currentVdotFromActivities(db, userId);
+    if (recentVdot !== null) {
+      vdot = pbVdot !== null ? Math.min(recentVdot, pbVdot) : recentVdot;
+    }
+  }
   return {
     raceType: body.raceType,
     goalTimeSec: body.goalTimeSec != null ? Number(body.goalTimeSec) : null,
     weeks: body.weeks != null ? Number(body.weeks) : null,
     raceDate: body.raceDate || null,
     sessionsPerWeek: Number(body.sessionsPerWeek),
-    vdot: body.vdot != null ? Number(body.vdot) : null,
+    vdot,
     startDate: body.startDate || null,
     weeklyKm: body.weeklyKm != null ? Number(body.weeklyKm) : profile.weekly_km,
-    pbs: {
-      pb5kSec: body.pb5kSec ?? profile.pb_5k_sec,
-      pb10kSec: body.pb10kSec ?? profile.pb_10k_sec,
-      pbHalfSec: body.pbHalfSec ?? profile.pb_half_sec,
-      pbFullSec: body.pbFullSec ?? profile.pb_full_sec,
-    },
+    pbs,
   };
 }
 

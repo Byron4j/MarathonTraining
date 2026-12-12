@@ -229,8 +229,9 @@ test('plans options / preview（VDOT 由 PB 反推，配速单调）', async () 
     raceType: 'full', goalTimeSec: 14400, weeks: 18, sessionsPerWeek: 4,
   }, accessToken);
   assert.equal(r.status, 200);
-  // PB 10K 40:00 → VDOT ≈ 49.8
-  assert.ok(r.body.vdot > 45 && r.body.vdot < 55, `vdot=${r.body.vdot}`);
+  // PB 10K 40:00 → VDOT ≈ 49.8；新逻辑取「近 90 天活动与历史 PB 的较低者」代表当前状态，
+  // 因此 vdot 应不超过 PB 反推值且为正数（mock 活动反推值更低时以活动为准）
+  assert.ok(r.body.vdot > 30 && r.body.vdot <= 50, `vdot=${r.body.vdot}`);
   assert.equal(r.body.weeks, 18);
   assert.equal(r.body.weekOverview.length, 18);
   // 配速区间单调合理：T 快于 M 快于 E
