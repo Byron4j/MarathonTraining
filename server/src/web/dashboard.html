@@ -68,6 +68,7 @@
   <div class="cards" id="cards"></div>
   <div class="panel" id="metricsPanel" style="margin-bottom:24px;display:none"></div>
   <div class="panel" id="vdotPanel" style="margin-bottom:24px;display:none"></div>
+  <div class="panel" id="reportPanel" style="margin-bottom:24px;display:none"></div>
   <div class="grid">
     <div class="panel">
       <h2>最近活动</h2>
@@ -119,6 +120,7 @@ async function loadAll() {
   ]);
   loadMetrics();
   loadVdotTrend();
+  loadWeeklyReport();
   showApp();
   const garmin = conns.connections.find(c => c.provider === 'garmin');
   document.getElementById('syncText').textContent = garmin ? `佳明已连接 · 最近同步 ${fmtTime(garmin.lastSyncAt)}` : '佳明未连接';
@@ -193,6 +195,25 @@ function renderDetail(a) {
   }
   if ((!a.laps || !a.laps.length) && !a.streams) html += '<span class="muted">该活动暂无细项（历史活动可执行回填脚本补拉）</span>';
   return html + '</div>';
+}
+
+async function loadWeeklyReport() {
+  try {
+    const r = await api('/stats/weekly-report');
+    const panel = document.getElementById('reportPanel');
+    panel.style.display = 'block';
+    const deltaTxt = r.kmDeltaPct != null ? `较上周 ${r.lastKm}km <b style="color:${r.kmDeltaPct >= 0 ? '#3fb950' : '#f85149'}">${r.kmDeltaPct >= 0 ? '+' : ''}${r.kmDeltaPct}%</b>` : '';
+    const hours = Math.floor(r.durationSec / 3600), mins = Math.round(r.durationSec % 3600 / 60);
+    panel.innerHTML = `<h2>本周训练周报</h2>
+      <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:13px;margin-bottom:10px">
+        <div><div class="muted">跑量</div><div style="font-size:22px;font-weight:700;color:#3fb950">${r.km} km</div><div class="muted">${deltaTxt}</div></div>
+        <div><div class="muted">次数</div><div style="font-size:22px;font-weight:700">${r.count}</div></div>
+        <div><div class="muted">时长</div><div style="font-size:22px;font-weight:700">${hours}h${mins}m</div></div>
+        <div><div class="muted">低强度占比</div><div style="font-size:22px;font-weight:700;color:${r.easyPct >= 75 ? '#3fb950' : '#d29922'}">${r.easyPct}%</div></div>
+        ${r.planCompletion ? `<div><div class="muted">课表完成率</div><div style="font-size:22px;font-weight:700;color:${r.planCompletion.rate >= 80 ? '#3fb950' : '#d29922'}">${r.planCompletion.rate}%</div><div class="muted">${r.planCompletion.done}/${r.planCompletion.total} 课</div></div>` : ''}
+      </div>
+      <div style="font-size:13px;line-height:1.9">${r.tips.map(t => `<div>💡 ${t}</div>`).join('')}</div>`;
+  } catch { /* 周报失败不影响主界面 */ }
 }
 
 async function loadVdotTrend() {

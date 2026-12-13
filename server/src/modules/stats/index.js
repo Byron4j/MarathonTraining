@@ -171,6 +171,69 @@ function register(router, { db }) {
     };
   });
 
+  // 训练周报：本周跑量/强度分布/课表完成率/环比/建议
+  router.get('/stats/weekly-report', async (req, res, ctx) => {
+    const userId = ctx.user.id;
+    const profile = getProfile(db, userId) || {};
+    const weekStart = mondayOfWeek(Date.now());
+    const lastWeekStart = weekStart - 7 * 86400000;
+    const thisWeek = db.prepare('SELECT * FROM activities WHERE user_id = ? AND start_time >= ?').all(userId, weekStart);
+    const lastWeek = db.prepare('SELECT * FROM activities WHERE user_id = ? AND start_time >= ? AND start_time < ?')
+      .all(userId, lastWeekStart, weekStart);
+    const runs = thisWeek.filter((a) => a.sport === 'run');
+    const lastRuns = lastWeek.filter((a) => a.sport === 'run');
+    const sum = (arr, k) => arr.reduce((s, a) => s + (a[k] || 0), 0);
+    const km = sum(runs, 'distance_m') / 1000;
+    const lastKm = sum(lastRuns, 'distance_m') / 1000;
+
+    // 心率区间分布（强度构成）
+    const zones = hrZones(profile.resting_hr, profile.max_hr);
+    const sec = [0, 0, 0, 0, 0];
+    for (const a of runs) {
+      if (!a.avg_hr) continue;
+      let idx = zones.findIndex((z) => a.avg_hr >= z.hrLo && a.avg_hr <= z.hrHi);
+      if (idx === -1) idx = a.avg_hr < zones[0].hrLo ? 0 : 4;
+      sec[idx] += a.duration_sec;
+    }
+    const totalSec = sec.reduce((s, x) => s + x, 0) || 1;
+    const easyPct = Math.round(((sec[0] + sec[1]) / totalSec) * 1000) / 10;
+    const hardPct = Math.round(((sec[2] + sec[3] + sec[4]) / totalSec) * 1000) / 10;
+
+    // 课表完成率
+    const plan = db.prepare("SELECT * FROM training_plans WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1").get(userId);
+    let planCompletion = null;
+    if (plan) {
+      const w = db.prepare(`SELECT status, COUNT(*) c FROM plan_workouts
+        WHERE plan_id = ? AND date >= ? AND workout_type != 'REST' GROUP BY status`).all(plan.id, new Date(weekStart).toISOString().slice(0, 10));
+      const done = w.find((r) => r.status === 'done')?.c || 0;
+      const total = w.reduce((s, r) => s + r.c, 0);
+      planCompletion = { done, total, rate: total ? Math.round((done / total) * 100) : 0 };
+    }
+
+    // 周建议
+    const tips = [];
+    const kmDeltaPct = lastKm > 0 ? Math.round(((km - lastKm) / lastKm) * 100) : null;
+    if (kmDeltaPct != null && kmDeltaPct > 30) tips.push(`跑量环比 +${kmDeltaPct}%，增幅偏大，注意伤病风险（建议周增幅 ≤10–20%）`);
+    if (hardPct > 30) tips.push(`中高强度占比 ${hardPct}%，超过 80/20 原则建议，下周多安排轻松跑`);
+    if (easyPct >= 75) tips.push(`低强度占比 ${easyPct}%，强度结构健康，符合 80/20 原则`);
+    if (planCompletion && planCompletion.rate < 60 && planCompletion.total > 0) tips.push(`课表完成率 ${planCompletion.rate}%，偏低，可适当降低计划强度或次数`);
+    if (!runs.some((a) => a.distance_m >= 10000)) tips.push('本周尚无 10km 以上长距离，周末建议安排一次有氧长跑');
+    if (!tips.length) tips.push('本周训练结构合理，保持节奏');
+
+    return {
+      weekStart,
+      km: Math.round(km * 10) / 10,
+      lastKm: Math.round(lastKm * 10) / 10,
+      kmDeltaPct,
+      count: runs.length,
+      durationSec: sum(runs, 'duration_sec'),
+      easyPct, hardPct,
+      hrZones: zones.map((z, i) => ({ zone: z.zone, name: z.name, pct: Math.round((sec[i] / totalSec) * 1000) / 10 })),
+      planCompletion,
+      tips,
+    };
+  });
+
   // VDOT 能力趋势：按周取该周最佳跑步表现反推 VDOT，追踪能力变化
   router.get('/stats/vdot-trend', async (req, res, ctx) => {
     const weeks = Math.min(26, Math.max(4, Number(ctx.query.weeks) || 12));
