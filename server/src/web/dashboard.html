@@ -67,6 +67,7 @@
   <div class="msg" id="msg"></div>
   <div class="cards" id="cards"></div>
   <div class="panel" id="metricsPanel" style="margin-bottom:24px;display:none"></div>
+  <div class="panel" id="vdotPanel" style="margin-bottom:24px;display:none"></div>
   <div class="grid">
     <div class="panel">
       <h2>最近活动</h2>
@@ -117,6 +118,7 @@ async function loadAll() {
     api('/activities?pageSize=15'), api('/sync/connections'), api('/plans'), api('/profile'),
   ]);
   loadMetrics();
+  loadVdotTrend();
   showApp();
   const garmin = conns.connections.find(c => c.provider === 'garmin');
   document.getElementById('syncText').textContent = garmin ? `佳明已连接 · 最近同步 ${fmtTime(garmin.lastSyncAt)}` : '佳明未连接';
@@ -191,6 +193,38 @@ function renderDetail(a) {
   }
   if ((!a.laps || !a.laps.length) && !a.streams) html += '<span class="muted">该活动暂无细项（历史活动可执行回填脚本补拉）</span>';
   return html + '</div>';
+}
+
+async function loadVdotTrend() {
+  try {
+    const { items } = await api('/stats/vdot-trend?weeks=12');
+    if (!items || items.length < 2) return;
+    const panel = document.getElementById('vdotPanel');
+    panel.style.display = 'block';
+    const vals = items.map(i => i.vdot);
+    const min = Math.min(...vals) - 1, max = Math.max(...vals) + 1;
+    const w = 720, h = 120, padL = 30, padB = 18;
+    const range = (max - min) || 1;
+    const pts = items.map((it, i) => {
+      const x = padL + (i / (items.length - 1)) * (w - padL - 10);
+      const y = h - padB - ((it.vdot - min) / range) * (h - padB - 10);
+      return { x, y, v: it.vdot, wk: it.weekStart };
+    });
+    const line = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const circles = pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#3fb950"><title>${new Date(p.wk).toLocaleDateString('zh-CN')} VDOT ${p.v}</title></circle>`).join('');
+    const last = items[items.length - 1].vdot;
+    const first = items[0].vdot;
+    const delta = (last - first).toFixed(1);
+    panel.innerHTML = `<h2>VDOT 能力趋势（近 12 周）</h2>
+      <div style="font-size:13px;color:#8b98a9;margin-bottom:6px">当前 <b style="color:#3fb950">${last}</b>，较 12 周前 ${first} ${delta >= 0 ? '提升' : '下降'} <b style="color:${delta >= 0 ? '#3fb950' : '#f85149'}">${Math.abs(delta)}</b></div>
+      <svg width="100%" viewBox="0 0 ${w} ${h}" style="max-width:100%">
+        <line x1="${padL}" y1="${h - padB}" x2="${w - 10}" y2="${h - padB}" stroke="#2d3646"/>
+        <text x="2" y="${h - padB - 4}" fill="#8b98a9" font-size="10">${min.toFixed(0)}</text>
+        <text x="2" y="14" fill="#8b98a9" font-size="10">${max.toFixed(0)}</text>
+        <polyline points="${line}" fill="none" stroke="#3fb950" stroke-width="2"/>
+        ${circles}
+      </svg>`;
+  } catch { /* 趋势加载失败不影响主界面 */ }
 }
 
 async function loadMetrics() {

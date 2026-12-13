@@ -1,6 +1,6 @@
 'use strict';
 // 统计模块：仪表盘、周跑量、心率区间分布、ATL/CTL/TSB（docs/03 第 6 节、docs/04 第 8 节）
-const { hrZones } = require('../plans/engine');
+const { hrZones, vdotFromRace } = require('../plans/engine');
 const { getProfile } = require('../profile');
 
 // TRIMP ≈ duration(min) × HR储备比 × 性别系数（Banister 简化）
@@ -168,6 +168,27 @@ function register(router, { db }) {
         count: b.count,
         avgPaceSecPerKm: b.distanceM > 0 ? Math.round(b.durationSec / (b.distanceM / 1000)) : null,
       })),
+    };
+  });
+
+  // VDOT 能力趋势：按周取该周最佳跑步表现反推 VDOT，追踪能力变化
+  router.get('/stats/vdot-trend', async (req, res, ctx) => {
+    const weeks = Math.min(26, Math.max(4, Number(ctx.query.weeks) || 12));
+    const since = mondayOfWeek(Date.now()) - (weeks - 1) * 7 * 86400000;
+    const rows = db.prepare(`SELECT id, distance_m, duration_sec, start_time FROM activities
+      WHERE user_id = ? AND sport = 'run' AND distance_m >= 3000 AND start_time >= ?
+      ORDER BY start_time`).all(ctx.user.id, since);
+    const buckets = new Map();
+    for (const a of rows) {
+      const wk = mondayOfWeek(a.start_time);
+      const v = vdotFromRace(a.distance_m, a.duration_sec);
+      const cur = buckets.get(wk);
+      if (!cur || v > cur.vdot) {
+        buckets.set(wk, { weekStart: wk, vdot: Math.round(v * 10) / 10, activityId: a.id });
+      }
+    }
+    return {
+      items: [...buckets.values()].sort((a, b) => a.weekStart - b.weekStart),
     };
   });
 
