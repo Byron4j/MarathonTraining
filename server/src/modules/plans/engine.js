@@ -340,12 +340,15 @@ function generatePlan(input) {
   const warnings = [];
   if (vdotSource === 'estimate') warnings.push('未提供 PB，VDOT 由周跑量保守估计，建议录入 PB 后重算');
 
-  // 目标成绩合法性校验
+  // 目标成绩合法性校验：目标与当前能力差距过大时必须提示，与周期长短无关
   let goalVdot = null;
   if (input.goalTimeSec) {
     goalVdot = round1(vdotFromRace(RACE_DISTANCE_M[raceType], input.goalTimeSec));
-    if (goalVdot - vdot > 4 && weeks < 16) {
-      warnings.push(`目标成绩对应 VDOT ${goalVdot}，较当前 ${vdot} 提升 >4 且周期 <16 周，目标偏激进`);
+    const gap = round1(goalVdot - vdot);
+    if (gap > 8) {
+      warnings.push(`目标对应 VDOT ${goalVdot}，当前能力 VDOT ${vdot}，差距 ${gap} 过大：该目标短期内不现实，建议先设阶段性目标（如先回到历史 PB 水平），避免计划脱离实际`);
+    } else if (gap > 4) {
+      warnings.push(`目标对应 VDOT ${goalVdot}，较当前 ${vdot} 提升 ${gap}，目标偏激进，请注意循序渐进`);
     }
   }
 

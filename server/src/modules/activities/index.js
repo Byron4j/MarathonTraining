@@ -3,6 +3,8 @@
 const { errors } = require('../../lib/http');
 const { uuid } = require('../auth');
 const { parseGpx } = require('./gpx');
+const { analyzeActivity } = require('./analysis');
+const { getProfile } = require('../profile');
 
 function toCamel(row) {
   return {
@@ -107,7 +109,8 @@ function register(router, { db }) {
       cadence: s.cadence_json ? JSON.parse(s.cadence_json) : [],
       alt: s.alt_json ? JSON.parse(s.alt_json) : [],
     } : null;
-    return { activity: { ...toCamel(row), laps, streams, decoupling: aerobicDecoupling(streams) } };
+    const analysis = analyzeActivity(toCamel(row), laps, streams, getProfile(db, ctx.user.id) || {});
+    return { activity: { ...toCamel(row), laps, streams, decoupling: aerobicDecoupling(streams) }, analysis };
   });
 
   // 手动录入
