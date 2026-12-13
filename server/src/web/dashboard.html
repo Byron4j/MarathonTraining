@@ -69,6 +69,7 @@
   <div class="panel" id="metricsPanel" style="margin-bottom:24px;display:none"></div>
   <div class="panel" id="vdotPanel" style="margin-bottom:24px;display:none"></div>
   <div class="panel" id="reportPanel" style="margin-bottom:24px;display:none"></div>
+  <div class="panel" id="shoesPanel" style="margin-bottom:24px"></div>
   <div class="grid">
     <div class="panel">
       <h2>最近活动</h2>
@@ -121,6 +122,7 @@ async function loadAll() {
   loadMetrics();
   loadVdotTrend();
   loadWeeklyReport();
+  loadShoes();
   showApp();
   const garmin = conns.connections.find(c => c.provider === 'garmin');
   document.getElementById('syncText').textContent = garmin ? `佳明已连接 · 最近同步 ${fmtTime(garmin.lastSyncAt)}` : '佳明未连接';
@@ -195,6 +197,44 @@ function renderDetail(a) {
   }
   if ((!a.laps || !a.laps.length) && !a.streams) html += '<span class="muted">该活动暂无细项（历史活动可执行回填脚本补拉）</span>';
   return html + '</div>';
+}
+
+async function loadShoes() {
+  try {
+    const { items } = await api('/shoes');
+    const panel = document.getElementById('shoesPanel');
+    const colorOf = s => s.status === 'replace' ? '#f85149' : s.status === 'warning' ? '#d29922' : '#3fb950';
+    const statusTxt = s => s.status === 'replace' ? '该换了' : s.status === 'warning' ? '接近寿命' : '正常';
+    panel.innerHTML = `<h2>跑鞋里程管理</h2>
+      <div id="shoeList">${items.length ? items.map(s => `
+        <div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;font-size:13px">
+            <span><b>${s.name}</b>${s.brand ? ' <span class="muted">' + s.brand + '</span>' : ''}</span>
+            <span style="color:${colorOf(s)}">${s.mileageKm}/${s.targetKm} km · ${statusTxt(s)} <a href="#" onclick="delShoe('${s.id}');return false" style="color:#8b98a9;margin-left:8px">删</a></span>
+          </div>
+          <div style="background:#232c3b;border-radius:4px;height:6px;margin-top:4px"><div style="background:${colorOf(s)};height:6px;border-radius:4px;width:${s.pct}%"></div></div>
+        </div>`).join('') : '<div class="muted" style="font-size:13px">还没有跑鞋，添加一双开始追踪里程寿命</div>'}</div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <input id="shoeName" placeholder="名称（如 Nike Pegasus 40）" style="flex:2;min-width:160px;background:#0f1419;border:1px solid #2d3646;color:#e6edf3;padding:8px;border-radius:6px">
+        <input id="shoeDate" type="date" value="${new Date().toISOString().slice(0, 10)}" style="background:#0f1419;border:1px solid #2d3646;color:#e6edf3;padding:8px;border-radius:6px">
+        <input id="shoeTarget" type="number" placeholder="寿命km" value="800" style="width:90px;background:#0f1419;border:1px solid #2d3646;color:#e6edf3;padding:8px;border-radius:6px">
+        <button class="btn" onclick="addShoe()">添加跑鞋</button>
+      </div>`;
+  } catch { /* 跑鞋面板失败不影响主界面 */ }
+}
+
+async function addShoe() {
+  const name = document.getElementById('shoeName').value.trim();
+  if (!name) { toast('请输入跑鞋名称', false); return; }
+  try {
+    await api('/shoes', { method: 'POST', body: JSON.stringify({ name, startDate: document.getElementById('shoeDate').value, targetKm: Number(document.getElementById('shoeTarget').value) || 800 }) });
+    toast('跑鞋已添加');
+    loadShoes();
+  } catch (e) { toast('添加失败：' + e.message, false); }
+}
+
+async function delShoe(id) {
+  try { await api('/shoes/' + id, { method: 'DELETE' }); loadShoes(); } catch (e) { toast(e.message, false); }
 }
 
 async function loadWeeklyReport() {

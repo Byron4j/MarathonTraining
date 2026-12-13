@@ -192,6 +192,25 @@ const migrations = [
       `);
     },
   },
+  {
+    version: 3,
+    up(db) {
+      db.exec(`
+        -- 跑鞋装备：手动添加，按启用时间段自动累计跑步里程
+        CREATE TABLE shoes (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          brand TEXT,
+          start_date TEXT NOT NULL,
+          target_km REAL NOT NULL DEFAULT 800,
+          retired INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_shoes_user ON shoes(user_id, start_date);
+      `);
+    },
+  },
 ];
 
 module.exports = { migrations };

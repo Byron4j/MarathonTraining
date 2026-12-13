@@ -17,6 +17,7 @@ const { startScheduler } = require('./modules/sync/scheduler');
 const { serveStatic } = require('./web/static');
 const plansModule = require('./modules/plans');
 const metricsModule = require('./modules/metrics');
+const shoesModule = require('./modules/shoes');
 const statsModule = require('./modules/stats');
 
 // 免认证路径（其余全部需 Bearer token）
@@ -87,7 +88,7 @@ function createApp(options = {}) {
   // 业务模块（统一挂在 /api/v1 下）
   const api = new Router();
   // 复用同一中间件链：直接把子路由注册到主 router，路径加前缀
-  for (const mod of [authModule, profileModule, activitiesModule, syncModule, plansModule, metricsModule, statsModule]) {
+  for (const mod of [authModule, profileModule, activitiesModule, syncModule, plansModule, metricsModule, shoesModule, statsModule]) {
     mod.register({
       get: (p, h) => router.get(`${cfg.apiBase}${p}`, h),
       post: (p, h) => router.post(`${cfg.apiBase}${p}`, h),
