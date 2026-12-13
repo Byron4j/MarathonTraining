@@ -253,7 +253,8 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: MetricLineChart(
-                  values: streams.pace,
+                  // 过滤异常配速点：>100s（超速）与 >900s/km（GPS 漂移/停表产生的野点）
+                  values: streams.pace.where((num p) => p > 100 && p <= 900).toList(),
                   color: const Color(0xFF4A9DFF),
                   sampleSec: streams.sampleSec,
                   yLabel: (num v) => formatPace(v),

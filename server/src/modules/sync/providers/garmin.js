@@ -92,7 +92,10 @@ function mapStreams(details) {
     const m = p.metrics || [];
     hr.push(m[idx.directHeartRate] ?? null);
     const speed = m[idx.directSpeed];
-    pace.push(speed > 0 ? Math.round(1000 / speed) : null);
+    // 配速异常点过滤：<100s（异常快）或 >900s/km（GPS 漂移/停表/步行）一律记 null，
+    // 避免极端值拉伸曲线 Y 轴（此前出现 52'27" 等荒谬配速）
+    const paceVal = speed > 0 ? Math.round(1000 / speed) : null;
+    pace.push(paceVal != null && paceVal >= 100 && paceVal <= 900 ? paceVal : null);
     cadence.push(m[idx.directRunCadence] != null ? Math.round(m[idx.directRunCadence]) : null);
     alt.push(m[idx.directElevation] != null ? Math.round(m[idx.directElevation] * 10) / 10 : null);
     lat.push(m[idx.directLatitude] ?? null);
