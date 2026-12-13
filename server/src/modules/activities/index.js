@@ -52,10 +52,10 @@ function insertActivityDetails(db, activityId, laps, streams) {
   }
   if (streams) {
     db.prepare(`INSERT OR REPLACE INTO activity_streams
-      (activity_id, sample_sec, hr_json, pace_json, cadence_json, alt_json) VALUES (?,?,?,?,?,?)`)
+      (activity_id, sample_sec, hr_json, pace_json, cadence_json, alt_json, lat_json, lon_json) VALUES (?,?,?,?,?,?,?,?)`)
       .run(activityId, streams.sampleSec, JSON.stringify(streams.hr || []),
         JSON.stringify(streams.pace || []), JSON.stringify(streams.cadence || []),
-        JSON.stringify(streams.alt || []));
+        JSON.stringify(streams.alt || []), JSON.stringify(streams.lat || []), JSON.stringify(streams.lon || []));
   }
 }
 
@@ -108,6 +108,8 @@ function register(router, { db }) {
       pace: s.pace_json ? JSON.parse(s.pace_json) : [],
       cadence: s.cadence_json ? JSON.parse(s.cadence_json) : [],
       alt: s.alt_json ? JSON.parse(s.alt_json) : [],
+      lat: s.lat_json ? JSON.parse(s.lat_json) : [],
+      lon: s.lon_json ? JSON.parse(s.lon_json) : [],
     } : null;
     const analysis = analyzeActivity(toCamel(row), laps, streams, getProfile(db, ctx.user.id) || {});
     return { activity: { ...toCamel(row), laps, streams, decoupling: aerobicDecoupling(streams) }, analysis };

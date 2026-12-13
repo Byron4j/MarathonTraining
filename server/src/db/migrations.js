@@ -211,6 +211,14 @@ const migrations = [
       `);
     },
   },
+  {
+    version: 4,
+    up(db) {
+      // 活动轨迹经纬度流（地图轨迹可视化）
+      db.exec('ALTER TABLE activity_streams ADD COLUMN lat_json TEXT');
+      db.exec('ALTER TABLE activity_streams ADD COLUMN lon_json TEXT');
+    },
+  },
 ];
 
 module.exports = { migrations };

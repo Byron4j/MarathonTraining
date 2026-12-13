@@ -185,8 +185,36 @@ function sparkline(data, color, label, unit) {
   return `<div style="margin:6px 0"><span class="muted" style="font-size:11px">${label}（${min}~${max}${unit}）</span><svg width="${w}" height="${h}" style="display:block"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5"/></svg></div>`;
 }
 
+function trackMap(lat, lon) {
+  const pts = lat.map((la, i) => ({ la, lo: lon[i] })).filter(p => p.la != null && p.lo != null);
+  if (pts.length < 5) return '';
+  const lats = pts.map(p => p.la), lons = pts.map(p => p.lo);
+  const minLa = Math.min(...lats), maxLa = Math.max(...lats);
+  const minLo = Math.min(...lons), maxLo = Math.max(...lons);
+  const cosLat = Math.cos(((minLa + maxLa) / 2) * Math.PI / 180);
+  const w = 320, h = 180;
+  const rangeLa = (maxLa - minLa) || 1e-5, rangeLo = (maxLo - minLo) || 1e-5;
+  const scale = Math.min(w / (rangeLo * cosLat), h / rangeLa);
+  const xy = pts.map(p => {
+    const x = (p.lo - minLo) * cosLat * scale;
+    const y = h - (p.la - minLa) * scale;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const start = pts[0], end = pts[pts.length - 1];
+  const sx = (start.lo - minLo) * cosLat * scale, sy = h - (start.la - minLa) * scale;
+  const ex = (end.lo - minLo) * cosLat * scale, ey = h - (end.la - minLa) * scale;
+  return `<div style="margin:6px 0"><span class="muted" style="font-size:11px">GPS 轨迹（${pts.length} 点）</span>
+    <svg width="${w}" height="${h}" style="background:#11161f;border-radius:6px;display:block">
+      <polyline points="${xy}" fill="none" stroke="#3fb950" stroke-width="2"/>
+      <circle cx="${sx}" cy="${sy}" r="4" fill="#3fb950"/><circle cx="${ex}" cy="${ey}" r="4" fill="#f85149"/>
+    </svg></div>`;
+}
+
 function renderDetail(a) {
   let html = '<div style="padding:6px 0">';
+  if (a.streams && a.streams.lat && a.streams.lat.length > 4) {
+    html += trackMap(a.streams.lat, a.streams.lon);
+  }
   if (a.streams && a.streams.hr && a.streams.hr.length > 1) {
     html += sparkline(a.streams.hr, '#f85149', '心率', ' bpm');
     html += sparkline(a.streams.pace, '#58a6ff', '配速', ' s/km');

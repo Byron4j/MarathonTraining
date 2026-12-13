@@ -85,6 +85,8 @@ function mapStreams(details) {
   const pace = [];
   const cadence = [];
   const alt = [];
+  const lat = [];
+  const lon = [];
   const timestamps = [];
   for (const p of points) {
     const m = p.metrics || [];
@@ -93,13 +95,15 @@ function mapStreams(details) {
     pace.push(speed > 0 ? Math.round(1000 / speed) : null);
     cadence.push(m[idx.directRunCadence] != null ? Math.round(m[idx.directRunCadence]) : null);
     alt.push(m[idx.directElevation] != null ? Math.round(m[idx.directElevation] * 10) / 10 : null);
+    lat.push(m[idx.directLatitude] ?? null);
+    lon.push(m[idx.directLongitude] ?? null);
     if (m[idx.directTimestamp]) timestamps.push(m[idx.directTimestamp]);
   }
   let sampleSec = 15;
   if (timestamps.length >= 2) {
     sampleSec = Math.max(1, Math.round((timestamps[timestamps.length - 1] - timestamps[0]) / 1000 / (timestamps.length - 1)));
   }
-  return { sampleSec, hr, pace, cadence, alt };
+  return { sampleSec, hr, pace, cadence, alt, lat, lon };
 }
 
 const provider = {
