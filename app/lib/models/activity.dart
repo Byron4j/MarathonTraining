@@ -1,4 +1,5 @@
 import 'model_utils.dart';
+import 'activity_analysis.dart';
 
 /// 圈数据（activity_laps）
 class ActivityLap {
@@ -74,6 +75,7 @@ class Activity {
   final String? sourceFile;
   final List<ActivityLap> laps;
   final ActivityStreams? streams;
+  final ActivityAnalysis? analysis;
 
   const Activity({
     required this.id,
@@ -92,6 +94,7 @@ class Activity {
     this.sourceFile,
     this.laps = const <ActivityLap>[],
     this.streams,
+    this.analysis,
   });
 
   factory Activity.fromJson(Map<String, dynamic> json) {
@@ -113,6 +116,7 @@ class Activity {
       sourceFile: asString(json['sourceFile']),
       laps: asMapList(json['laps']).map(ActivityLap.fromJson).toList(),
       streams: streamsMap.isEmpty ? null : ActivityStreams.fromJson(streamsMap),
+      analysis: json['analysis'] is Map ? ActivityAnalysis.fromJson(asMap(json['analysis'])) : null,
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/activity.dart';
+import '../../models/activity_analysis.dart';
 import '../../providers/activities_provider.dart';
 import '../widgets/charts.dart';
 import '../widgets/common_widgets.dart';
@@ -227,6 +228,7 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
             },
           ),
           const SizedBox(height: 8),
+          if (a.analysis != null) _AnalysisPanel(analysis: a.analysis!),
           // 地图预留位（PRD：实时 GPS 不做，地图下一迭代）
           Card(
             child: SizedBox(
@@ -337,5 +339,109 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
         cell(hr),
       ],
     );
+  }
+}
+
+/// 智能分析与建议面板（后端 analysis.js 规则引擎输出）
+class _AnalysisPanel extends StatelessWidget {
+  final ActivityAnalysis analysis;
+  const _AnalysisPanel({required this.analysis});
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.auto_awesome, size: 18, color: theme.colorScheme.primary),
+                const SizedBox(width: 6),
+                Text('智能分析与建议',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: <Widget>[
+                if (analysis.decoupling != null)
+                  _metric(theme, '心率漂移', '${analysis.decoupling}%'),
+                if (analysis.paceFadePct != null)
+                  _metric(theme, '后程掉速', '${analysis.paceFadePct}%'),
+                if (analysis.trainingEffect != null)
+                  _metric(theme, '训练效果', analysis.trainingEffect!.level),
+              ],
+            ),
+            if (analysis.hrDistribution.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 8),
+              Text('心率区间分布', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    children: analysis.hrDistribution
+                        .where((z) => z.pct > 0)
+                        .map((z) => Expanded(
+                              flex: z.pct.round(),
+                              child: Container(
+                                color: _zoneColor(z.zone),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ),
+            ],
+            const Divider(height: 20),
+            ...analysis.suggestions.map((s) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        s.isGood ? Icons.check_circle_outline : Icons.lightbulb_outline,
+                        size: 16,
+                        color: s.isGood ? const Color(0xFF3FB950) : const Color(0xFFD29922),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(s.text, style: theme.textTheme.bodySmall?.copyWith(height: 1.5)),
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metric(ThemeData theme, String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(label, style: theme.textTheme.bodySmall),
+        Text(value, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+      ],
+    );
+  }
+
+  static Color _zoneColor(int zone) {
+    switch (zone) {
+      case 1: return const Color(0xFF58A6FF); // Z1 恢复
+      case 2: return const Color(0xFF3FB950); // Z2 有氧
+      case 3: return const Color(0xFFD29922); // Z3 马拉松配速
+      case 4: return const Color(0xFFF0883E); // Z4 乳酸门槛
+      case 5: return const Color(0xFFF85149); // Z5 间歇冲刺
+      default: return const Color(0xFF8B98A9);
+    }
   }
 }

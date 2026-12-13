@@ -33,6 +33,7 @@ class ActivityRepository {
     final Map<String, dynamic> data = asMap(res.data);
     final Map<String, dynamic> activityJson =
         data['activity'] is Map ? asMap(data['activity']) : data;
+    if (data['analysis'] is Map) activityJson['analysis'] = data['analysis'];
     return Activity.fromJson(activityJson);
   }
 
