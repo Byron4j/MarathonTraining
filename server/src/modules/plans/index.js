@@ -5,11 +5,13 @@ const { uuid } = require('../auth');
 const engine = require('./engine');
 const { getProfile } = require('../profile');
 
-// 近 90 天最佳长距离活动反推 VDOT：比历史 PB 更能代表当前状态
+// 近 90 天最佳跑步表现反推 VDOT：取所有 ≥5km 活动的最高 VDOT 作为当前能力。
+// 长距离完赛成绩受耐力/策略拖累会低估能力（如崩盘半马），而 10k 测试等
+// 中短距离最佳表现更能准确反映真实心肺水平，避免计划配速偏慢失真。
 function currentVdotFromActivities(db, userId) {
   const since = Date.now() - 90 * 86400000;
   const runs = db.prepare(`SELECT distance_m, duration_sec FROM activities
-    WHERE user_id = ? AND sport = 'run' AND distance_m >= 15000 AND start_time >= ?`).all(userId, since);
+    WHERE user_id = ? AND sport = 'run' AND distance_m >= 5000 AND start_time >= ?`).all(userId, since);
   let best = null;
   for (const r of runs) {
     if (!r.distance_m || !r.duration_sec) continue;
