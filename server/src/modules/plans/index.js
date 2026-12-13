@@ -27,13 +27,16 @@ function buildInput(db, userId, body) {
     pbHalfSec: body.pbHalfSec ?? profile.pb_half_sec,
     pbFullSec: body.pbFullSec ?? profile.pb_full_sec,
   };
-  // VDOT 决策：显式指定 > 当前状态值（近 90 天活动与历史 PB 的较低者，避免历史 PB 高估当前能力）
+  // VDOT 决策：显式指定 > 近期最佳长距离表现（代表当前状态）> 历史 PB 回退。
+  // 不机械取低：崩盘/状态差的完赛成绩反映的是耐力与策略，而非心肺上限；
+  // 近期最佳表现（含阈值课配速）更能代表真实能力，避免低估。
   let vdot = body.vdot != null ? Number(body.vdot) : null;
   if (vdot == null) {
-    const pbVdot = engine.vdotFromPbs(pbs);
     const recentVdot = currentVdotFromActivities(db, userId);
     if (recentVdot !== null) {
-      vdot = pbVdot !== null ? Math.min(recentVdot, pbVdot) : recentVdot;
+      vdot = recentVdot;
+    } else {
+      vdot = engine.vdotFromPbs(pbs);
     }
   }
   return {
