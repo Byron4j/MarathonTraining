@@ -331,7 +331,9 @@ function generatePlan(input) {
   let weeks = Number(input.weeks) || 0;
   if (!weeks && input.raceDate) {
     const diffMs = new Date(`${input.raceDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`);
-    weeks = Math.max(1, Math.round(diffMs / (7 * 86400000)) + 1);
+    // 按自然周计算（floor 而非 round）：startDate 周一到 raceDate 周日的周数，
+    // 避免把比赛之后的一周也算进计划（如 20 天被算成 4 周而非正确的 3 周）
+    weeks = Math.max(1, Math.floor(diffMs / (7 * 86400000)) + 1);
   }
   if (!weeks || weeks < 4 || weeks > 30) throw new Error('周数需在 4–30 之间（或用 raceDate 指定）');
   const raceDate = input.raceDate || addDays(startDate, (weeks - 1) * 7 + 6);
@@ -373,7 +375,11 @@ function generatePlan(input) {
     const kms = splitVolume(week.targetKm, slots, raceType, vdot);
 
     slots.forEach((s, i) => {
-      const date = addDays(startDate, (week.weekNo - 1) * 7 + (s.dow - 1));
+      // RACE 课日期必须使用真实比赛日（input.raceDate），而非按周次推算的末周周日，
+      // 否则 startDate 与 raceDate 不整除周数时比赛日会错位（如 1/3 被算成 1/10）
+      const date = s.type === 'RACE' && input.raceDate
+        ? input.raceDate
+        : addDays(startDate, (week.weekNo - 1) * 7 + (s.dow - 1));
       let distKm = kms[i];
       if (s.type === 'RACE') distKm = RACE_DISTANCE_M[raceType] / 1000;
       if (s.type === 'RECOVERY') distKm = Math.min(distKm, 8);
