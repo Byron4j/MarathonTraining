@@ -206,9 +206,11 @@ function pickTemplate(sessionsPerWeek) {
     case 4:
       return [{ dow: 2, type: 'Q1' }, { dow: 4, type: 'E' }, { dow: 6, type: 'M' }, { dow: 7, type: 'L' }];
     case 5:
+      // 周二强度、周三轻松、周四质量（马配）、周六长距离、周日恢复轻松
+      // 贴合用户固定时间窗：六长距离、日轻松跑
       return [
-        { dow: 2, type: 'Q1' }, { dow: 3, type: 'RECOVERY' }, { dow: 4, type: 'E' },
-        { dow: 6, type: 'M' }, { dow: 7, type: 'L' },
+        { dow: 2, type: 'Q1' }, { dow: 3, type: 'E' }, { dow: 4, type: 'M' },
+        { dow: 6, type: 'L' }, { dow: 7, type: 'RECOVERY' },
       ];
     case 6:
       return [
@@ -380,6 +382,8 @@ function generatePlan(input) {
       const date = s.type === 'RACE' && input.raceDate
         ? input.raceDate
         : addDays(startDate, (week.weekNo - 1) * 7 + (s.dow - 1));
+      // 比赛日当天只保留 RACE 课，不再叠加恢复/轻松课
+      if (isRaceWeek && input.raceDate && date === input.raceDate && s.type !== 'RACE') return;
       let distKm = kms[i];
       if (s.type === 'RACE') distKm = RACE_DISTANCE_M[raceType] / 1000;
       if (s.type === 'RECOVERY') distKm = Math.min(distKm, 8);
